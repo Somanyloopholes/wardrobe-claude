@@ -1,14 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import { loadConfig } from "./lib/config.mjs";
+import { frameGarment, PHOTO_EXTENSIONS, readPhoto } from "./lib/imaging.mjs";
+import { atomicJson, cleanTags, loadLibrary, loadOutfits, OUTFIT_URL, PARTS as PART_LABELS, validateDetails } from "./lib/library.mjs";
+import { modeledPrompt } from "./lib/prompts.mjs";
+import { detectClothing, editImage } from "./lib/providers.mjs";
+import { cutOut } from "./lib/segment.mjs";
 
 const API_ROOT = "/api/import/jobs";
 const ASSET_ROOT = "/api/import/assets";
 const LIBRARY_ASSET_ROOT = "/api/import/library";
 const STAGES = new Set(["crop", "garment", "modeled"]);
 const DECISIONS = new Set(["approve", "reject"]);
-const PARTS = new Set(["upperbody", "wholebody_up", "lowerbody", "accessories_up", "shoes"]);
+const PARTS = new Set(Object.keys(PART_LABELS));
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 function json(res, status, value) {
@@ -37,10 +43,6 @@ function publicJob(job) {
   return copy;
 }
 
-function extension(mime = "image/png") {
-  return ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" })[mime] || "png";
-}
-
 function decodeImage(input) {
   const raw = input.imageDataUrl || input.imageBase64;
   if (!raw || typeof raw !== "string") throw Object.assign(new Error("imageDataUrl or imageBase64 is required"), { status: 400 });
@@ -60,9 +62,17 @@ function normalizeMetadata(value = {}) {
     part: PARTS.has(metadata.part) ? metadata.part : "upperbody",
     color,
     secondaryColor,
-    tags: Array.isArray(metadata.tags) ? metadata.tags.filter((tag) => typeof tag === "string").map((tag) => tag.trim().toLowerCase().slice(0, 40)).filter(Boolean).slice(0, 12) : [],
-    boundingBox: normalizeBoundingBox(metadata.boundingBox),
+    tags: cleanTags(metadata.tags),
+    boundingBox: normalizeBoundingBox(metadata.boundingBox || metadata.box),
+    keep: normalizePoints(metadata.keep),
+    drop: normalizePoints(metadata.drop),
   };
+}
+
+function normalizePoints(value) {
+  if (!Array.isArray(value)) return [];
+  return value.map((point) => (Array.isArray(point) ? point : [point?.x, point?.y]).map(Number))
+    .filter((point) => point.length === 2 && point.every((number) => Number.isFinite(number) && number >= 0 && number <= 1000)).slice(0, 6);
 }
 
 function normalizeBoundingBox(value = {}) {
@@ -75,12 +85,8 @@ function normalizeBoundingBox(value = {}) {
   return { x, y, width, height };
 }
 
-async function normalizeImage(bytes) {
-  return sharp(bytes).rotate().toColorspace("srgb").png().toBuffer();
-}
-
 async function cropDetectedItem(bytes, boundingBox) {
-  const normalized = await normalizeImage(bytes);
+  const normalized = bytes;
   const { width, height } = await sharp(normalized).metadata();
   const box = normalizeBoundingBox(boundingBox);
   const rawLeft = (box.x / 1000) * width;
@@ -277,93 +283,30 @@ async function verifyNoChromaSpill(bytes, key) {
   return { contaminatedPixels, maxSpill };
 }
 
-async function atomicJson(file, value) {
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`);
-  try {
-    await rename(tmp, file);
-  } catch (error) {
-    if (!["EBUSY", "EXDEV", "EPERM"].includes(error.code)) {
-      await rm(tmp, { force: true });
-      throw error;
-    }
-    await copyFile(tmp, file);
-    await rm(tmp, { force: true });
-  }
-}
-
 function stageState() {
   return { status: "pending", decision: null, attempts: 0, assetUrl: null, failedAssetUrl: null, cleanupPreviewUrl: null, cleanupTolerance: 46, cleanupDiagnostics: null, error: null, prompt: null, updatedAt: null };
 }
 
-async function openAIEdit({ key, baseUrl, model, prompt, images, size, background, quality }) {
-  const form = new FormData();
-  form.set("model", model);
-  form.set("prompt", prompt);
-  form.set("size", size);
-  form.set("quality", quality || "high");
-  form.set("output_format", "png");
-  if (background) form.set("background", background);
-  for (const [index, image] of images.entries()) {
-    const normalized = await normalizeImage(image.data);
-    form.append("image[]", new Blob([normalized], { type: "image/png" }), image.name?.replace(/\.[^.]+$/, ".png") || `image-${index + 1}.png`);
-  }
-  const response = await fetch(`${baseUrl}/images/edits`, {
-    method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form,
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error?.message || `OpenAI image request failed (${response.status})`);
-  const encoded = result.data?.[0]?.b64_json;
-  if (!encoded) throw new Error("OpenAI response did not contain image data");
-  return Buffer.from(encoded, "base64");
-}
-
-async function openAIAnalyze({ key, baseUrl, model, image, mime }) {
-  const response = await fetch(`${baseUrl}/responses`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      input: [{ role: "user", content: [
-        { type: "input_text", text: "Identify every distinct wearable clothing item visible in this image. A photo may show one isolated garment or a person wearing several items. Return one record per actual item that should enter a wardrobe. Ignore the person's body and non-wearable background objects. For each item, include a tight bounding box around only that item using integer coordinates normalized to a 1000 by 1000 image: x and y are the top-left corner, followed by width and height. Boxes may overlap when garments overlap, but each box must focus on one distinct item. Use only these category ids: upperbody, wholebody_up, lowerbody, accessories_up, shoes. Suggest a concise specific name, primary hex color, optional genuinely distinct secondary hex color, and 1-4 useful lowercase detail tags." },
-        { type: "input_image", image_url: `data:${mime};base64,${image.toString("base64")}` },
-      ] }],
-      text: { format: { type: "json_schema", name: "wardrobe_items", strict: true, schema: { type: "object", additionalProperties: false, properties: { items: { type: "array", minItems: 0, maxItems: 8, items: { type: "object", additionalProperties: false, properties: { name: { type: "string" }, part: { type: "string", enum: ["upperbody", "wholebody_up", "lowerbody", "accessories_up", "shoes"] }, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, secondaryColor: { anyOf: [{ type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, { type: "null" }] }, tags: { type: "array", items: { type: "string" }, maxItems: 4 }, boundingBox: { type: "object", additionalProperties: false, properties: { x: { type: "integer", minimum: 0, maximum: 999 }, y: { type: "integer", minimum: 0, maximum: 999 }, width: { type: "integer", minimum: 1, maximum: 1000 }, height: { type: "integer", minimum: 1, maximum: 1000 } }, required: ["x", "y", "width", "height"] } }, required: ["name", "part", "color", "secondaryColor", "tags", "boundingBox"] } } }, required: ["items"] } } },
-    }),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error?.message || `OpenAI analysis failed (${response.status})`);
-  const outputText = result.output_text || result.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text;
-  if (!outputText) throw new Error("OpenAI analysis returned no structured result");
-  const parsed = JSON.parse(outputText);
-  if (!Array.isArray(parsed.items)) throw new Error("OpenAI analysis returned an invalid clothing list");
-  return parsed.items;
-}
-
 export function wardrobeImportApi(options = {}) {
-  let root;
+  let config;
   let jobsDir;
   let importedFile;
   let libraryAssetDir;
   const running = new Map();
-  const setting = (name, fallback = "") => options.env?.[name] || process.env[name] || fallback;
-  const apiBaseUrl = () => setting("OPENAI_API_BASE_URL", "https://api.openai.com/v1").replace(/\/$/, "");
+  // Re-read on each use, so adding a key or a reference photo needs no restart.
+  const settings = () => (options.config ? { ...loadConfig(), ...options.config } : loadConfig());
 
   async function setupStatus() {
-    const hasApiKey = Boolean(setting("OPENAI_API_KEY").trim());
-    const referenceSetting = setting("WARDROBE_MODEL_REFERENCE", "data/model-reference.png");
-    const referencePath = path.resolve(root, referenceSetting);
-    let hasModelReference = false;
-    try {
-      hasModelReference = (await stat(referencePath)).isFile();
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
+    const current = settings();
+    const hasModelReference = await stat(current.referenceFile).then((info) => info.isFile(), () => false);
+    const waiting = await readdir(current.inboxDir, { withFileTypes: true }).catch(() => []);
     return {
-      ready: hasApiKey && hasModelReference,
-      hasApiKey,
-      hasModelReference,
-      modelReference: referenceSetting,
+      ready: true,
+      // "auto": photos are cataloged here. "inbox": photos wait for the Claude skill.
+      mode: current.anthropicKey || current.openaiKey ? "auto" : "inbox",
+      cutouts: current.cutouts === "openai" && current.openaiKey ? "openai" : "local",
+      generatedPhotos: Boolean(current.openaiKey) && hasModelReference,
+      inboxCount: waiting.filter((entry) => entry.isFile() && !entry.name.startsWith(".")).length,
     };
   }
 
@@ -378,10 +321,7 @@ export function wardrobeImportApi(options = {}) {
     await atomicJson(path.join(jobsDir, job.id, "job.json"), job);
   }
 
-  async function loadImported() {
-    try { return JSON.parse(await readFile(importedFile, "utf8")); }
-    catch (error) { if (error.code === "ENOENT") return []; throw error; }
-  }
+  const loadImported = () => loadLibrary(config);
 
   async function persistImported(job, includeModeled = false) {
     const id = `import-${job.id}`;
@@ -434,36 +374,33 @@ export function wardrobeImportApi(options = {}) {
       try {
         const dir = path.join(jobsDir, current.id);
         const output = path.join(dir, `${stageName}-${stage.attempts}.png`);
-        const key = setting("OPENAI_API_KEY");
-        if (!key) throw new Error("OPENAI_API_KEY is not configured");
-        const sourceFile = stageName === "garment" && current.internal.cropFile ? current.internal.cropFile : current.internal.originalFile;
-        const original = { data: await readFile(path.join(dir, sourceFile)), mime: "image/png", name: sourceFile };
+        const currentSettings = settings();
         let bytes;
         if (stageName === "garment") {
-          chromaKeyUsed = chooseChromaKey(current.metadata.color);
-          const basePrompt = options.garmentPrompt || buildGarmentPrompt(current.metadata, chromaKeyUsed);
-          bytes = await openAIEdit({ key, baseUrl: apiBaseUrl(), model: setting("OPENAI_GARMENT_MODEL", setting("OPENAI_IMAGE_MODEL", "gpt-image-2")), quality: setting("OPENAI_IMAGE_QUALITY", "high"), size: "1024x1024", images: [original], prompt: current.stages.garment.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.garment.prompt}` : basePrompt });
-          const rawName = `${stageName}-${stage.attempts}-source.png`;
-          await writeFile(path.join(dir, rawName), bytes);
-          failedAssetUrl = `${ASSET_ROOT}/${current.id}/${rawName}`;
-          bytes = await removeChromaBackground(bytes, chromaKeyUsed);
+          const setup = await setupStatus();
+          if (setup.cutouts === "openai") {
+            chromaKeyUsed = chooseChromaKey(current.metadata.color);
+            const basePrompt = buildGarmentPrompt(current.metadata, chromaKeyUsed);
+            bytes = await editImage(currentSettings, { size: "1024x1024", images: [await readFile(path.join(dir, current.internal.cropFile))], prompt: stage.prompt ? `${basePrompt}\nUser regeneration direction: ${stage.prompt}` : basePrompt });
+            const rawName = `${stageName}-${stage.attempts}-source.png`;
+            await writeFile(path.join(dir, rawName), bytes);
+            failedAssetUrl = `${ASSET_ROOT}/${current.id}/${rawName}`;
+            bytes = await removeChromaBackground(bytes, chromaKeyUsed);
+          } else {
+            // Retrying switches between the two local methods.
+            const method = stage.attempts % 2 ? "point" : "flat";
+            const box = current.metadata.boundingBox;
+            const keep = current.metadata.keep?.length ? current.metadata.keep : [[box.x + box.width / 2, box.y + box.height / 2]];
+            const cutout = await cutOut(path.join(dir, current.internal.originalFile), { box, method, keep, drop: current.metadata.drop || [], modelsDir: currentSettings.modelsDir, log: (message) => console.log(message) });
+            bytes = await frameGarment(cutout.png);
+          }
         } else {
           const garmentName = current.stages.garment.assetUrl
             ? path.basename(new URL(current.stages.garment.assetUrl, "http://localhost").pathname)
             : `garment-${current.stages.garment.attempts}.png`;
-          const garmentFile = path.join(dir, garmentName);
-          const garment = { data: await readFile(garmentFile), mime: "image/png", name: "garment.png" };
-          const modelPath = path.resolve(root, setting("WARDROBE_MODEL_REFERENCE", "data/model-reference.png"));
-          let modelData;
-          try {
-            modelData = await readFile(modelPath);
-          } catch (error) {
-            if (error.code === "ENOENT") throw new Error(`Model reference not found at ${modelPath}. Set WARDROBE_MODEL_REFERENCE or add data/model-reference.png.`);
-            throw error;
-          }
-          const model = { data: modelData, mime: "image/png", name: "model.png" };
-          const basePrompt = options.modeledPrompt || "Create a professional horizontal 3:2 editorial fashion photograph of the person in Image 1 wearing the exact garment from Image 2. Preserve the person's recognizable identity, face, hair, age and proportions. Preserve every garment color, material, fit, construction, graphic, logo and distinctive detail. Keep the complete featured item clearly visible and unobstructed, use understated neutral supporting clothes, realistic anatomy, natural light, authentic fabric, a tasteful real-world setting, and leave environmental space around the model. No text, watermark, product mockup, or synthetic appearance.";
-          bytes = await openAIEdit({ key, baseUrl: apiBaseUrl(), model: setting("OPENAI_MODELED_MODEL", setting("OPENAI_IMAGE_MODEL", "gpt-image-2")), quality: setting("OPENAI_IMAGE_QUALITY", "high"), size: "1536x1024", images: [model, garment], prompt: current.stages.modeled.prompt ? `${basePrompt}\nUser regeneration direction: ${current.stages.modeled.prompt}` : basePrompt });
+          const garment = await readFile(path.join(dir, garmentName));
+          const person = await readFile(currentSettings.referenceFile).catch(() => { throw new Error(`Add a photo of yourself at ${currentSettings.referenceFile} first.`); });
+          bytes = await editImage(currentSettings, { size: "1536x1024", images: [person, garment], prompt: modeledPrompt(current.metadata, stage.prompt || "") });
         }
         await writeFile(output, bytes);
         const fresh = await loadJob(current.id);
@@ -491,11 +428,56 @@ export function wardrobeImportApi(options = {}) {
     const url = new URL(req.url, "http://localhost");
     if (!url.pathname.startsWith("/api/import/")) return next();
     try {
+      // Other websites open in the same browser must not be able to change the wardrobe.
+      if (req.method !== "GET" && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) {
+        return json(res, 403, { error: "Cross-site request refused" });
+      }
+      if (url.pathname === "/api/import/outfits" && req.method === "GET") {
+        return json(res, 200, (await loadOutfits(config)).outfits);
+      }
+      const outfitDelete = url.pathname.match(/^\/api\/import\/outfits\/([a-z0-9-]+)$/);
+      if (outfitDelete && req.method === "DELETE") {
+        const collection = await loadOutfits(config);
+        const nextOutfits = collection.outfits.filter((outfit) => outfit.id !== outfitDelete[1]);
+        if (nextOutfits.length === collection.outfits.length) return json(res, 404, { error: "Outfit not found" });
+        await atomicJson(config.outfitsFile, { ...collection, outfits: nextOutfits });
+        for (const kind of ["board", "photo"]) await rm(path.join(config.outfitImageDir, `${outfitDelete[1]}-${kind}.png`), { force: true });
+        return json(res, 200, { deleted: true, id: outfitDelete[1] });
+      }
+      if (url.pathname.startsWith(`${OUTFIT_URL}/`) && req.method === "GET") {
+        const bytes = await readFile(path.join(config.outfitImageDir, path.basename(url.pathname)));
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "no-cache");
+        return res.end(bytes);
+      }
+      if (url.pathname === "/api/import/inbox" && req.method === "POST") {
+        const input = await body(req, 60 * 1024 * 1024);
+        const { data } = decodeImage(input);
+        const original = path.basename(String(input.name || "photo.jpg")).replace(/[^\w.-]+/g, "_").slice(-80);
+        const ending = path.extname(original).toLowerCase();
+        if (!PHOTO_EXTENSIONS.has(ending)) throw Object.assign(new Error("That file type isn't a supported photo"), { status: 400 });
+        await readPhoto(data, original).catch(() => { throw Object.assign(new Error("That photo could not be read"), { status: 400 }); });
+        await mkdir(config.inboxDir, { recursive: true });
+        await writeFile(path.join(config.inboxDir, `${path.basename(original, path.extname(original)) || "photo"}-${randomUUID().slice(0, 8)}${ending}`), data);
+        return json(res, 201, await setupStatus());
+      }
       if (url.pathname === "/api/import/wardrobe" && req.method === "GET") {
         return json(res, 200, await loadImported());
       }
       if (url.pathname === "/api/import/config" && req.method === "GET") {
         return json(res, 200, await setupStatus());
+      }
+      const wardrobeEdit = url.pathname.match(/^\/api\/import\/wardrobe\/([\w-]+)$/);
+      if (wardrobeEdit && req.method === "PATCH") {
+        const input = await body(req);
+        const records = await loadImported();
+        const record = records.find((entry) => entry.id === wardrobeEdit[1]);
+        if (!record) return json(res, 404, { error: "Wardrobe item not found" });
+        let details;
+        try { details = validateDetails({ ...record, ...input }); } catch (error) { throw Object.assign(error, { status: 400 }); }
+        Object.assign(record, details, { palette: [details.color, details.secondaryColor].filter(Boolean) });
+        await atomicJson(importedFile, records);
+        return json(res, 200, record);
       }
       const wardrobeDeleteMatch = url.pathname.match(/^\/api\/import\/wardrobe\/(import-[a-f0-9-]{36})$/i);
       if (wardrobeDeleteMatch && req.method === "DELETE") {
@@ -515,7 +497,7 @@ export function wardrobeImportApi(options = {}) {
         const file = path.join(libraryAssetDir, path.basename(libraryAssetMatch[1]));
         await stat(file);
         res.setHeader("Content-Type", "image/png");
-        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        res.setHeader("Cache-Control", "no-cache");
         return res.end(await readFile(file));
       }
       const assetMatch = url.pathname.match(/^\/api\/import\/assets\/([a-f0-9-]{36})\/([\w.-]+)$/i);
@@ -528,18 +510,13 @@ export function wardrobeImportApi(options = {}) {
       }
       if (url.pathname === API_ROOT && req.method === "POST") {
         const setup = await setupStatus();
-        if (!setup.ready) {
-          const missing = [
-            !setup.hasApiKey && "OPENAI_API_KEY in .env",
-            !setup.hasModelReference && `a PNG photo of yourself at ${setup.modelReference}`,
-          ].filter(Boolean).join(" and ");
-          return json(res, 503, { error: `Setup required: add ${missing}, then restart the app.` });
-        }
-        const input = await body(req);
+        if (setup.mode === "inbox") return json(res, 409, { error: "No API key is set, so photos go to the inbox for Claude instead." });
+        const input = await body(req, 60 * 1024 * 1024);
         const image = decodeImage(input);
-        const normalizedImage = await normalizeImage(image.data);
-        const key = setting("OPENAI_API_KEY");
-        const detected = (await openAIAnalyze({ key, baseUrl: apiBaseUrl(), model: setting("OPENAI_VISION_MODEL", "gpt-5.4-mini"), image: normalizedImage, mime: "image/png" })).map(normalizeMetadata);
+        const normalizedImage = await readPhoto(image.data).catch(() => { throw Object.assign(new Error("That photo could not be read"), { status: 400 }); });
+        let detected;
+        try { detected = (await detectClothing(settings(), normalizedImage)).map(normalizeMetadata); }
+        catch (error) { throw Object.assign(error, { status: 502 }); }
         const jobs = [];
         for (const metadata of detected) {
           const id = randomUUID();
@@ -633,8 +610,9 @@ export function wardrobeImportApi(options = {}) {
         job.stages[stageName].error = null;
         job.stages[stageName].updatedAt = new Date().toISOString();
         const startGarment = stageName === "crop" && decision === "approve" && job.stages.garment.status === "pending";
-        const startModeled = stageName === "garment" && decision === "approve" && job.stages.modeled.status === "pending";
-        if (stageName === "modeled" && decision === "approve") job.status = "complete";
+        const garmentApproved = stageName === "garment" && decision === "approve" && job.stages.modeled.status === "pending";
+        const startModeled = garmentApproved && (await setupStatus()).generatedPhotos;
+        if ((stageName === "modeled" && decision === "approve") || (garmentApproved && !startModeled)) job.status = "complete";
         await saveJob(job);
         if (decision === "approve" && stageName !== "crop") {
           try {
@@ -657,19 +635,16 @@ export function wardrobeImportApi(options = {}) {
       return json(res, 404, { error: "Not found" });
     } catch (error) {
       const statusCode = error.code === "ENOENT" ? 404 : error.status || 500;
-      return json(res, statusCode, { error: statusCode === 500 ? "Internal server error" : error.message, ...(process.env.NODE_ENV === "development" && statusCode === 500 ? { detail: error.message } : {}) });
+      return json(res, statusCode, { error: statusCode === 500 ? "Internal server error" : error.code === "ENOENT" ? "Not found" : error.message, ...(process.env.NODE_ENV === "development" && statusCode === 500 ? { detail: error.message } : {}) });
     }
   }
 
   return {
     name: "wardrobe-import-job-api",
     apply: "serve",
-    async configResolved(config) {
-      root = config.root;
-      const dataDir = path.resolve(root, setting("WARDROBE_DATA_DIR", "data"));
-      jobsDir = path.join(dataDir, "jobs");
-      importedFile = path.join(dataDir, "library.json");
-      libraryAssetDir = path.join(dataDir, "imported");
+    async configResolved() {
+      config = settings();
+      ({ jobsDir, libraryFile: importedFile, importedDir: libraryAssetDir } = config);
       await mkdir(jobsDir, { recursive: true });
       await mkdir(libraryAssetDir, { recursive: true });
       const ids = await readdir(jobsDir).catch(() => []);
@@ -678,7 +653,7 @@ export function wardrobeImportApi(options = {}) {
         if (!job) continue;
         if (job.status === "complete") {
           try {
-            await persistImported(job, true);
+            await persistImported(job, Boolean(job.stages.modeled.assetUrl));
             await rm(path.join(jobsDir, job.id), { recursive: true, force: true });
           } catch (error) {
             job.status = "active";
@@ -699,6 +674,11 @@ export function wardrobeImportApi(options = {}) {
           await saveJob(job);
           void generate(job, "garment");
         } else if (job.stages.garment.status === "approved" && ["pending", "processing", "queued"].includes(job.stages.modeled.status)) {
+          if (!(await setupStatus()).generatedPhotos) {
+            await persistImported(job);
+            await rm(path.join(jobsDir, job.id), { recursive: true, force: true });
+            continue;
+          }
           job.stages.modeled.status = "pending";
           await saveJob(job);
           void generate(job, "modeled");

@@ -1,71 +1,81 @@
-<div align="center">
+# Wardrobe for Claude
 
-# Wardrobe
+> **A Claude fork of [tandpfun/wardrobe](https://github.com/tandpfun/wardrobe).** The original uses Codex and OpenAI. This version uses Claude, makes cutouts on your computer, and needs no API key for its core features.
 
-Your clothes, extracted and organized with gpt-image.
-
-[![License: MIT](https://img.shields.io/badge/license-MIT-191919?style=flat-square)](LICENSE)
-[![Node 22+](https://img.shields.io/badge/node-22%2B-191919?style=flat-square)](package.json)
-
-[See the original post →](https://x.com/thijs/status/2076812846793650485)
-
-</div>
+Give Claude photos of your clothes. It finds each piece, cuts it out, and builds a visual wardrobe on your own computer. Then ask what to wear, and it makes outfits only from what you own.
 
 ![Wardrobe gallery](docs/screenshots/gallery.png)
 
-![Modeled wardrobe editor](docs/screenshots/editor.png)
+![Outfits made from the wardrobe](docs/screenshots/outfits.png)
 
-## Quick start
+## Install
 
-```bash
-git clone https://github.com/tandpfun/wardrobe.git
-cd wardrobe
-npm install
-cp .env.example .env
-npm run dev
-```
-
-⚠️ The importer stays disabled until you add `OPENAI_API_KEY` to `.env` and place a PNG reference photo of yourself at `data/model-reference.png`.
-
-Open [localhost:5173](http://localhost:5173).
-
-## Import with Codex
-
-This repo includes two Codex skills: one imports clothes and generates modeled item photos; the other styles complete outfits and generates a modeled lookbook.
+You need [Claude Code](https://code.claude.com/docs) and Node 22 or newer. In Claude Code, run:
 
 ```text
-$import-clothes Import the clothes from ~/Pictures/outfits, create modeled photos, and add them to this wardrobe.
-$generate-outfits Create modeled outfit ideas from my wardrobe.
+/plugin install wardrobe --marketplace Somanyloopholes/wardrobe-claude
 ```
 
-Open the cloned repo in Codex and run either prompt. The import skill asks for a local model-reference PNG when needed, reviews every cutout and modeled photo, then writes to `data/library.json` and `data/imported/`. The outfit skill asks how many looks to create, then curates, generates, verifies, and saves the complete collection under `data/`.
+Then try:
 
-### For agents
+```text
+Import the clothes in ~/Pictures/closet
+What should I wear to a smart casual dinner? It's 25°F out.
+Open my wardrobe
+```
 
-If you are setting up Wardrobe for a user, ask how they want to import their clothes:
-
-- **Codex:** Ask for a folder or camera-roll location and a model-reference PNG, then extract, model, and import the individual pieces by following [the bundled import skill](.agents/skills/import-clothes/SKILL.md). Afterward, offer to create a requested number of modeled looks with [the outfit-generation skill](.agents/skills/generate-outfits/SKILL.md).
-- **Web UI:** Help the user configure their own `OPENAI_API_KEY` and `data/model-reference.png`, then let them import through the app.
+The first import installs the app's dependencies (about 500 MB) and downloads the cutout models (about 110 MB). No API key is needed.
 
 ## What it does
 
-- Detects every garment in a photo with the OpenAI Responses API
-- Extracts clean product cutouts with the OpenAI Images API
-- Generates an optional modeled editorial preview
-- Keeps originals, jobs, generated images, and the JSON database local in `data/`
-- Supports drag, drop, paste, editing, review, regeneration, and approval
-
-## Configuration
-
-| Variable | Default |
+| Skill | What you get |
 | --- | --- |
-| `OPENAI_API_KEY` | Required |
-| `OPENAI_VISION_MODEL` | `gpt-5.4-mini` |
-| `OPENAI_IMAGE_MODEL` | `gpt-image-2` |
-| `OPENAI_IMAGE_QUALITY` | `high` |
-| `WARDROBE_MODEL_REFERENCE` | `data/model-reference.png` |
-| `WARDROBE_DATA_DIR` | `data` |
+| `import-clothes` | Each garment found, cut out, named, tagged and checked by Claude |
+| `generate-outfits` | Outfits for an occasion, a week or a trip, each with a board of your real pieces |
+| `open-wardrobe` | A local gallery to browse, edit and drop new photos into |
 
-## License
+It reads JPEG, PNG, WebP, HEIC, TIFF and AVIF. Clothes can be laid flat, on a hanger, or worn.
+
+### For the best cutouts
+
+- Lay each piece flat on a plain surface that contrasts with it, in daylight.
+- Keep the whole piece in the frame.
+- Photos of clothes being worn work, but anything hidden by an arm or another layer will be missing.
+
+## Optional: photos of you wearing your clothes
+
+Claude can't create images, so this part uses OpenAI's image model with your own API key. Put both of these in your data folder, `~/Wardrobe`:
+
+1. A `.env` file containing `OPENAI_API_KEY=...`
+2. A clear photo of yourself, saved as `model-reference.png`
+
+Then ask Claude for a photo of an outfit. These photos are an approximation and don't show how something really fits. Only use a photo of yourself.
+
+Without a key, Claude can give you a ready prompt to run in another image tool, and then attach the result.
+
+## Privacy and cost
+
+- Your photos, cutouts and wardrobe are stored in `~/Wardrobe`. The gallery is only reachable from your own computer.
+- Cutouts are made on your computer.
+- Claude has to look at your photos to catalog them, so they are sent to Anthropic as part of your Claude session and count toward your plan.
+- If you add an API key, photos you drop into the gallery go to that provider and are billed to the key. Generated photos send your reference photo and garment images to OpenAI.
+
+See [`.env.example`](.env.example) for every setting.
+
+## Develop
+
+```bash
+git clone https://github.com/Somanyloopholes/wardrobe-claude.git
+cd wardrobe-claude
+npm install
+npm run check
+claude --plugin-dir .
+```
+
+## Credits
+
+This is a fork of [tandpfun/wardrobe](https://github.com/tandpfun/wardrobe), which created the gallery, the import flow and the original Codex skills. This version adds Claude skills, local cutouts, outfit boards, HEIC support and an outfits view. It isn't affiliated with Anthropic or OpenAI.
+
+Cutouts use [Segment Anything](https://github.com/facebookresearch/segment-anything) and [IS-Net](https://github.com/xuebinqin/DIS), both Apache 2.0, in the ONNX format published by [rembg](https://github.com/danielgatis/rembg). They are downloaded on first use and checked against a fixed checksum. The clothes in the screenshots come from the [clothing dataset](https://github.com/alexeygrigorev/clothing-dataset-small), which is free for any use.
 
 [MIT](LICENSE)

@@ -1,0 +1,14 @@
+{
+  "name": "wardrobe-marketplace",
+  "owner": {
+    "name": "Siddharth Geddam"
+  },
+  "plugins": [
+    {
+      "name": "wardrobe",
+      "source": "./",
+      "description": "Turn photos of your clothes into a visual wardrobe, then get outfits from what you own. A Claude fork of tandpfun/wardrobe."
+    }
+  ],
+  "description": "Wardrobe: catalog your clothes from photos and get outfits from what you own."
+}

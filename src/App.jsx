@@ -3,13 +3,11 @@ import { Check, Plus, Trash, X } from "@phosphor-icons/react";
 import { WardrobeImportFlow } from "./import-flow.jsx";
 import { OptimizedImage } from "./OptimizedImage.jsx";
 
-const STORAGE_KEY = "open-wardrobe-edits-v1";
-const DELETED_STORAGE_KEY = "open-wardrobe-deleted-v1";
-
 const TYPES = [
   { id: "all", label: "All" },
   { id: "upperbody", label: "Tops", singular: "Top" },
   { id: "wholebody_up", label: "Jackets", singular: "Jacket" },
+  { id: "wholebody", label: "Dresses", singular: "Dress" },
   { id: "lowerbody", label: "Bottoms", singular: "Bottom" },
   { id: "accessories_up", label: "Accessories", singular: "Accessory" },
   { id: "shoes", label: "Shoes", singular: "Shoes" },
@@ -18,48 +16,6 @@ const TYPES = [
 const TYPE_MAP = Object.fromEntries(TYPES.map((type) => [type.id, type]));
 const TYPE_ORDER = Object.fromEntries(TYPES.slice(1).map((type, index) => [type.id, index]));
 
-
-function readEdits() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-  } catch {
-    return {};
-  }
-}
-
-
-function persistEdit(item) {
-  const edits = readEdits();
-  edits[item.id] = {
-    name: item.name || "",
-    part: item.part,
-    color: item.color || null,
-    secondaryColor: item.secondaryColor || null,
-    tags: item.tags || [],
-  };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(edits));
-}
-
-function removePersistedEdit(id) {
-  const edits = readEdits();
-  delete edits[id];
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(edits));
-}
-
-function readDeletedItems() {
-  try {
-    const value = JSON.parse(localStorage.getItem(DELETED_STORAGE_KEY) || "[]");
-    return new Set(Array.isArray(value) ? value : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function persistDeletedItem(id) {
-  const deleted = readDeletedItems();
-  deleted.add(id);
-  localStorage.setItem(DELETED_STORAGE_KEY, JSON.stringify([...deleted]));
-}
 
 function rgbToHex(red, green, blue) {
   return `#${[red, green, blue].map((value) => Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0")).join("")}`;
@@ -172,6 +128,26 @@ function GalleryItem({ item, selected, onOpen }) {
         breakpoints={[120, 180, 240, 320, 480]}
       />
     </button>
+  );
+}
+
+function OutfitCard({ outfit, items, onDelete }) {
+  const [board, setBoard] = useState(!outfit.image);
+  const pieces = outfit.garmentIds.map((id) => items.find((item) => item.id === id)?.name || "Removed piece");
+  return (
+    <article className="outfit-card">
+      <img src={board || !outfit.image ? outfit.board : outfit.image} alt={`${outfit.name}: ${pieces.join(", ")}`} loading="lazy" />
+      <div className="outfit-copy">
+        <h2>{outfit.name}</h2>
+        {!!outfit.occasion?.length && <p className="outfit-occasion">{outfit.occasion.join(" · ")}</p>}
+        <p>{outfit.reason}</p>
+        <p className="outfit-pieces">{pieces.join(", ")}</p>
+        <div className="outfit-actions">
+          {outfit.image && <button type="button" onClick={() => setBoard((current) => !current)}>{board ? "Show photo" : "Show pieces"}</button>}
+          <button type="button" onClick={() => onDelete(outfit.id)} aria-label={`Delete outfit ${outfit.name}`}>Delete</button>
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -421,10 +397,12 @@ function ItemViewer({ item, onClose, onSave, onDelete }) {
     onClose();
   };
 
-  const saveEditing = () => {
-    onSave({ ...item, ...draft, name: draft.name.trim(), tags: draft.tags.map((tag) => tag.trim()).filter(Boolean) });
+  const saveEditing = async () => {
     setSampling(null);
-    setSampleStatus("Changes saved.");
+    try {
+      await onSave({ ...item, ...draft, name: draft.name.trim(), tags: draft.tags.map((tag) => tag.trim()).filter(Boolean) });
+      setSampleStatus("Changes saved.");
+    } catch (saveError) { setSampleStatus(saveError.message); }
   };
 
   const handleImageLoad = (event) => {
@@ -538,22 +516,29 @@ export function App() {
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [outfits, setOutfits] = useState([]);
+  const showOutfits = activeType === "outfits";
+
+  const loadOutfits = useCallback(() => {
+    fetch("/api/import/outfits", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : []))
+      .then(setOutfits)
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
+    loadOutfits();
     fetch("/api/import/wardrobe", { cache: "no-store" })
       .then((response) => {
         if (!response.ok) throw new Error("Could not load the wardrobe.");
         return response.json();
       })
       .then((loadedItems) => {
-        const edits = readEdits();
-        const deleted = readDeletedItems();
-        const visibleItems = loadedItems.filter((item) => !deleted.has(item.id));
-        setItems(visibleItems.map((item) => ({ ...item, ...(edits[item.id] || {}) })));
+        setItems(loadedItems);
       })
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [loadOutfits]);
 
   const selectedItem = items.find((item) => item.id === selectedId) || null;
 
@@ -571,11 +556,21 @@ export function App() {
   const chooseType = (typeId) => {
     setActiveType(typeId);
     setSelectedId(null);
+    if (typeId === "outfits") loadOutfits();
   };
 
-  const saveItem = (updatedItem) => {
-    setItems((current) => current.map((item) => item.id === updatedItem.id ? updatedItem : item));
-    persistEdit(updatedItem);
+  const saveItem = async (updatedItem) => {
+    const { name, part, color, secondaryColor, tags } = updatedItem;
+    const response = await fetch(`/api/import/wardrobe/${updatedItem.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, part, color, secondaryColor, tags }) });
+    const value = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(value.error || "Could not save the changes.");
+    setItems((current) => current.map((item) => item.id === value.id ? value : item));
+  };
+
+  const deleteOutfit = async (id) => {
+    const response = await fetch(`/api/import/outfits/${id}`, { method: "DELETE" }).catch(() => null);
+    if (!response?.ok && response?.status !== 404) { setError("Could not delete the outfit."); return; }
+    setOutfits((current) => current.filter((outfit) => outfit.id !== id));
   };
 
   const deleteItem = async (id) => {
@@ -589,8 +584,6 @@ export function App() {
       }
     }
     setItems((current) => current.filter((item) => item.id !== id));
-    removePersistedEdit(id);
-    persistDeletedItem(id);
     setSelectedId(null);
   };
 
@@ -608,7 +601,7 @@ export function App() {
       <main className="gallery-pane">
         <header className="gallery-header">
           <div className="gallery-meta-row">
-            <p className="piece-count">{items.length} {items.length === 1 ? "piece" : "pieces"}</p>
+            <p className="piece-count">{showOutfits ? `${outfits.length} ${outfits.length === 1 ? "outfit" : "outfits"}` : `${items.length} ${items.length === 1 ? "piece" : "pieces"}`}</p>
           </div>
           <nav className="category-nav" aria-label="Filter wardrobe by item type">
             {TYPES.map((type) => (
@@ -622,14 +615,22 @@ export function App() {
                 {type.label}
               </button>
             ))}
+            <button type="button" className={showOutfits ? "active" : ""} onClick={() => chooseType("outfits")} aria-pressed={showOutfits}>Outfits</button>
           </nav>
         </header>
 
         {error && <p className="status error">{error}</p>}
         {!error && loading && <p className="status">Loading wardrobe</p>}
-        {!error && !loading && !items.length && <p className="status empty">Drop, paste, or add a photo to import your first piece.</p>}
+        {!error && !loading && !showOutfits && !items.length && <p className="status empty">Drop, paste, or add photos of your clothes to get started.</p>}
 
-        {!!items.length && (
+        {showOutfits && !outfits.length && <p className="status empty">No outfits yet. Ask Claude to make some from your wardrobe.</p>}
+        {showOutfits && !!outfits.length && (
+          <section className="outfit-grid" aria-label="Outfits">
+            {outfits.map((outfit) => <OutfitCard key={outfit.id} outfit={outfit} items={items} onDelete={deleteOutfit} />)}
+          </section>
+        )}
+
+        {!showOutfits && !!items.length && (
           <section className="gallery-grid" aria-label={`${TYPE_MAP[activeType]?.label || "All"} wardrobe items`}>
             {visibleItems.map((item) => (
               <GalleryItem
