@@ -14,8 +14,11 @@ const HELP = `wardrobe <command>
 
   status                                 What is installed, configured and saved
   prep <folder|photo...> | --inbox       Ready photos for cataloging; prints the work folder
+  fetch <link...>                        Ready product photos from shop pages or image links
   cut --work DIR [--only a,b]            Cut out manifest items marked "cut"
   import --work DIR [--dry-run]          Save accepted items to the wardrobe
+  replace <id> --work DIR --slug SLUG    Give a saved piece a new picture, keeping the old one
+  use-photo <id> own|online              Switch a piece between its two pictures
   list [--sheets DIR] [--available]      Every piece, with wears, wash status and file paths
   edit <id> --json '{"name":"..."}'      Fix a piece's details or price
   outfits --file FILE [--replace]        Check outfits, build boards, save them
@@ -110,28 +113,34 @@ async function collectPhotos(inputs) {
 }
 
 async function prep(options) {
-  const { contactSheet, readPhoto, rulerView } = await import("./lib/imaging.mjs");
-  const sharp = (await import("sharp")).default;
   if (!options.inbox && !options._.length) throw new Error("Give a photo folder, one or more photos, or --inbox");
   const files = await collectPhotos(options.inbox ? [config.inboxDir] : options._);
   if (!files.length) throw new Error("No photos found there");
+  await prepare(files.map((file) => ({ source: file, label: path.basename(file) })), options);
+}
+
+/** Turn photos into a work folder that Claude can read. entries: [{ source, label, bytes?, page? }] */
+async function prepare(entries, options, extra = {}) {
+  const { contactSheet, readPhoto, rulerView } = await import("./lib/imaging.mjs");
+  const sharp = (await import("sharp")).default;
   const work = options.work ? path.resolve(options.work) : await mkdtemp(path.join(os.tmpdir(), "wardrobe-"));
   for (const name of ["photos", "views", "sheets", "crops", "items", "proofs"]) await mkdir(path.join(work, name), { recursive: true });
   const photos = [];
-  const skipped = [];
+  const skipped = extra.skipped || [];
   const hashes = new Map();
-  for (const source of files) {
-    const hash = createHash("sha256").update(await readFile(source)).digest("hex");
+  for (const { source, label, page, bytes: given } of entries) {
+    const bytes = given || await readFile(source);
+    const hash = createHash("sha256").update(bytes).digest("hex");
     if (hashes.has(hash)) { skipped.push({ source, reason: `identical to ${hashes.get(hash)}` }); continue; }
     try {
-      const png = await readPhoto(source);
+      const png = await readPhoto(bytes, label);
       const id = `p${String(photos.length + 1).padStart(3, "0")}`;
       const { width, height } = await sharp(png).metadata();
       await sharp(png).flatten({ background: "#ffffff" }).jpeg({ quality: 95 }).toFile(path.join(work, "photos", `${id}.jpg`));
       await writeFile(path.join(work, "views", `${id}.jpg`), await rulerView(png));
-      photos.push({ id, source, width, height, view: path.join(work, "views", `${id}.jpg`) });
+      photos.push({ id, source, label, ...(page ? { page } : {}), width, height, view: path.join(work, "views", `${id}.jpg`) });
       hashes.set(hash, id);
-      log(`${id}  ${path.basename(source)}`);
+      log(`${id}  ${label}`);
     } catch (error) { skipped.push({ source, reason: error.message }); }
   }
   if (!photos.length) throw new Error(`None of the photos could be read: ${skipped[0]?.reason}`);
@@ -139,11 +148,63 @@ async function prep(options) {
   for (let start = 0; start < photos.length; start += 12) {
     const batch = photos.slice(start, start + 12);
     const file = path.join(work, "sheets", `photos-${sheets.length + 1}.jpg`);
-    await writeFile(file, await contactSheet(batch.map((photo) => ({ image: path.join(work, "photos", `${photo.id}.jpg`), label: `${photo.id}  ${path.basename(photo.source)}` }))));
+    await writeFile(file, await contactSheet(batch.map((photo) => ({ image: path.join(work, "photos", `${photo.id}.jpg`), label: `${photo.id}  ${photo.label}` }))));
     sheets.push(file);
   }
   await store.atomicJson(path.join(work, "photos.json"), { inbox: Boolean(options.inbox), photos });
-  print({ work, sheets, photos, skipped, manifest: path.join(work, "manifest.json") });
+  print({ work, ...(extra.products ? { products: extra.products } : {}), sheets, photos, skipped, manifest: path.join(work, "manifest.json") });
+}
+
+async function fetchPhotos(options) {
+  const { fetchProduct } = await import("./lib/fetch-product.mjs");
+  if (!options._.length) throw new Error("Give one or more links to a product page or an image");
+  if (options._.length > 12) throw new Error("Use 12 links or fewer at a time");
+  const entries = [];
+  const products = [];
+  const skipped = [];
+  for (const link of options._) {
+    try {
+      const { page, product, images, problems } = await fetchProduct(link);
+      const host = new URL(page).hostname.replace(/^www\./, "");
+      const first = entries.length;
+      images.forEach((image, index) => entries.push({ source: image.url, page, bytes: image.bytes, label: `${host} ${index + 1}` }));
+      products.push({ page, ...product, photos: entries.length - first });
+      problems.forEach((reason) => skipped.push({ source: link, reason }));
+    } catch (error) { skipped.push({ source: link, reason: error.message, ...(error.refused ? { refused: true } : {}) }); }
+  }
+  if (!entries.length) throw new Error(`No photos came back. ${skipped.map((entry) => entry.reason).join("; ")}`);
+  await prepare(entries, options, { products, skipped });
+}
+
+/** The page a work photo came from, or null when it is the user's own photo. */
+async function originOf(work, photoId) {
+  const { photos } = await store.readJson(path.join(work, "photos.json"), { photos: [] });
+  return photos.find((photo) => photo.id === photoId)?.page || null;
+}
+
+async function checkedCutout(work, slug) {
+  const sharp = (await import("sharp")).default;
+  const bytes = await readFile(path.join(work, "items", `${slug}.png`)).catch(() => { throw new Error(`${slug}: no cutout yet; run cut first`); });
+  const { channels } = await sharp(bytes).stats();
+  if (channels.length !== 4 || channels[3].min !== 0 || channels[3].max === 0) throw new Error(`${slug}: the cutout has no transparent background`);
+  return bytes;
+}
+
+async function replace(options) {
+  const { replacePhoto } = await import("./lib/photos.mjs");
+  const work = path.resolve(need(options, "work"));
+  const item = (await readManifest(work)).items.find((entry) => entry.slug === need(options, "slug"));
+  if (!item) throw new Error(`${options.slug} is not in this work folder`);
+  const source = await originOf(work, item.photo);
+  const result = await replacePhoto(config, options._[0], await checkedCutout(work, item.slug), { source });
+  print({ id: result.item.id, name: result.item.name, showing: source ? "online" : "own", source, keptOther: Boolean(source ? result.item.ownImage : result.item.onlineImage), boardsRedrawn: result.boards });
+}
+
+async function switchPhoto(options) {
+  const { usePhoto } = await import("./lib/photos.mjs");
+  const [id, kind] = options._;
+  const result = await usePhoto(config, id, kind);
+  print({ id, name: result.item.name, showing: kind, boardsRedrawn: result.boards });
 }
 
 function checkItem(item) {
@@ -207,7 +268,6 @@ async function cut(options) {
 }
 
 async function importItems(options) {
-  const sharp = (await import("sharp")).default;
   const work = path.resolve(need(options, "work"));
   const manifest = await readManifest(work);
   const accepted = manifest.items.filter((item) => item.status === "accepted");
@@ -216,18 +276,16 @@ async function importItems(options) {
   for (const item of accepted) {
     checkItem(item);
     const details = store.validateDetails(item, item.slug);
-    const bytes = await readFile(path.join(work, "items", `${item.slug}.png`)).catch(() => { throw new Error(`${item.slug}: no cutout yet; run cut first`); });
-    const { channels } = await sharp(bytes).stats();
-    if (channels.length !== 4 || channels[3].min !== 0 || channels[3].max === 0) throw new Error(`${item.slug}: the cutout has no transparent background`);
+    const bytes = await checkedCutout(work, item.slug);
     const uuid = store.stableUuid(bytes);
-    prepared.push({ details, bytes, uuid, id: `import-${uuid}` });
+    prepared.push({ details, bytes, uuid, id: `import-${uuid}`, page: await originOf(work, item.photo) });
   }
   const library = await store.loadLibrary(config);
   let added = 0;
-  for (const { details, uuid, id } of prepared) {
+  for (const { details, uuid, id, page } of prepared) {
     const url = `${store.LIBRARY_URL}/${id}-garment.png`;
     const { inWash, price, ...described } = details;
-    const record = { id, ...described, ...(price === null ? {} : { price }), palette: [details.color, details.secondaryColor].filter(Boolean), image: url, thumbnail: url, importJobId: uuid };
+    const record = { id, ...described, ...(price === null ? {} : { price }), palette: [details.color, details.secondaryColor].filter(Boolean), image: url, thumbnail: url, ...(page ? { onlineImage: url, onlineSource: page } : { ownImage: url }), importJobId: uuid };
     const at = library.findIndex((entry) => entry.id === id);
     if (at === -1) { library.push({ price: null, ...record, modeledImage: null, inWash: false, addedAt: store.today() }); added += 1; } else library[at] = { ...library[at], ...record };
   }
@@ -252,7 +310,7 @@ async function importItems(options) {
 
 async function list(options) {
   const library = history.withHistory(await store.loadLibrary(config), await history.loadWears(config));
-  const items = library.filter((item) => !options.available || !item.inWash).map((item) => ({ id: item.id, name: item.name, part: item.part, color: item.color, secondaryColor: item.secondaryColor || null, tags: item.tags || [], price: item.price, inWash: item.inWash, wears: item.wears, lastWorn: item.lastWorn, idleDays: item.idleDays, file: store.localPath(config, item.image) }));
+  const items = library.filter((item) => !options.available || !item.inWash).map((item) => ({ id: item.id, name: item.name, part: item.part, color: item.color, secondaryColor: item.secondaryColor || null, tags: item.tags || [], price: item.price, inWash: item.inWash, wears: item.wears, lastWorn: item.lastWorn, idleDays: item.idleDays, photo: item.onlineImage && item.image === item.onlineImage ? "online" : "own", file: store.localPath(config, item.image) }));
   const sheets = [];
   if (options.sheets) {
     const { contactSheet } = await import("./lib/imaging.mjs");
@@ -485,7 +543,7 @@ async function attach(options) {
 }
 
 const commands = {
-  status, prep, cut, import: importItems, list, edit, outfits, wear, wash, clean, stats, weather, trip, buy, prompt, attach,
+  status, prep, fetch: fetchPhotos, cut, replace, "use-photo": switchPhoto, import: importItems, list, edit, outfits, wear, wash, clean, stats, weather, trip, buy, prompt, attach,
   unwear: async (options) => {
     if (!await history.removeWear(config, need(options, "entry"))) throw new Error("No wear entry has that id");
     print({ removed: options.entry });

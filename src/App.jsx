@@ -159,6 +159,20 @@ function WearButton({ value, onWear, onUndo, className }) {
   );
 }
 
+/** Says when a picture is the shop's and not the user's own, and lets them switch. */
+function PhotoSource({ item, onPhoto, onError }) {
+  const online = item.image === item.onlineImage;
+  let host = "";
+  try { const url = new URL(item.onlineSource); if (/^https?:$/.test(url.protocol)) host = url.hostname.replace(/^www\./, ""); } catch { /* No link to show. */ }
+  const change = () => onPhoto(item, online ? "own" : "online").then(() => onError(""), (error) => onError(error.message));
+  return (
+    <div className="photo-source">
+      <p>{online ? "Showing a product photo" : "Showing your photo"}{online && host && <> from <a href={item.onlineSource} target="_blank" rel="noreferrer noopener">{host}</a></>}</p>
+      {(online ? item.ownImage : item.onlineImage) && <button type="button" className="secondary-button" onClick={change}>{online ? "Use my photo" : "Use product photo"}</button>}
+    </div>
+  );
+}
+
 function TripCard({ trip, items, onPack, onDelete }) {
   const packed = new Set(trip.packed);
   const pieces = trip.garmentIds.map((id) => ({ key: id, item: items.find((item) => item.id === id) })).map(({ key, item }) => ({ key, label: item?.name || "Removed piece", image: item?.image, note: item?.inWash ? "In the wash" : "" }));
@@ -383,7 +397,7 @@ function ItemEditor({ draft, setDraft, palette, sampling, setSampling, sampleSta
   );
 }
 
-function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash }) {
+function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash, onPhoto }) {
   const [washError, setWashError] = useState("");
   const closeButtonRef = useRef(null);
   const imageRef = useRef(null);
@@ -564,6 +578,7 @@ function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash })
             <WearButton key={item.id} className="secondary-button" value={{ garmentIds: [item.id] }} onWear={onWear} onUndo={onUndo} />
             <button type="button" className="secondary-button" aria-pressed={item.inWash} onClick={() => onWash(item, !item.inWash).then(() => setWashError(""), (error) => setWashError(error.message))}>{item.inWash ? "Mark as clean" : "Put in the wash"}</button>
           </div>
+          {item.onlineImage && <PhotoSource item={item} onPhoto={onPhoto} onError={setWashError} />}
           {washError && <p role="alert" className="wear-error">{washError}</p>}
         </section>
         <ItemEditor
@@ -709,6 +724,11 @@ export function App() {
     setItems((current) => current.map((entry) => entry.id === value.id ? value : entry));
   };
 
+  const choosePhoto = async (item, use) => {
+    const value = await request(`/api/import/wardrobe/${item.id}/photo`, "POST", { use });
+    setItems((current) => current.map((entry) => entry.id === value.id ? value : entry));
+  };
+
   const cleanAll = async () => {
     try { setItems((await request("/api/import/clean", "POST")).items); setFilter(null); }
     catch (requestError) { setError(requestError.message); }
@@ -792,7 +812,7 @@ export function App() {
         )}
       </main>
 
-      {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} onWear={logWear} onUndo={undoWear} onWash={setInWash} />}
+      {selectedItem && <ItemViewer item={selectedItem} onClose={() => setSelectedId(null)} onSave={saveItem} onDelete={deleteItem} onWear={logWear} onUndo={undoWear} onWash={setInWash} onPhoto={choosePhoto} />}
       <WardrobeImportFlow onGarmentApproved={addImportedItem} />
     </div>
   );

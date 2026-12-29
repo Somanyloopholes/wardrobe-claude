@@ -24,6 +24,8 @@ What should I wear to a smart casual dinner tonight?
 I wore the first one. Put the shirt in the wash.
 Pack for three days in Denver, January 10 to 12
 Should I buy this? ~/Downloads/jacket.png
+Add my Levi's 511 jeans in dark indigo without a photo
+My grey tee looks wrinkled. Find a product photo of it
 What haven't I worn in two months?
 Open my wardrobe
 ```
@@ -35,6 +37,7 @@ The first import installs the app's dependencies (about 500 MB) and downloads th
 | Skill | What you get |
 | --- | --- |
 | `import-clothes` | Each garment found, cut out, named, tagged and checked by Claude |
+| `find-product-photo` | A product photo from a shop's site, checked against your item, for clothes you'd rather not photograph or that look wrinkled |
 | `generate-outfits` | Outfits for the weather and occasion, without recent repeats or anything in the wash, each with a board of your real pieces |
 | `track-wear` | A wear log, laundry status, unworn pieces and cost per wear |
 | `pack-trip` | A packing list and daily looks from the trip's forecast, with a checklist |
@@ -55,6 +58,12 @@ Photograph three tops or jackets, two bottoms and two pairs of shoes. Skip socks
 - Keep the whole piece in the frame.
 - Photos of clothes being worn work, but anything hidden by an arm or another layer will be missing.
 
+### Don't want to photograph everything?
+
+Give Claude the brand and color, a product link, a care tag or a screenshot of your orders. It looks for the shop's photo, compares it with your item, and asks you before using it. Your own photo is kept, and you can switch between the two in the gallery. Exact matches are most likely for recent items from well-known brands. Some shops don't allow automated downloads, so you may need to save the image yourself.
+
+Product photos belong to the shops and brands. Keep them to your own wardrobe and don't publish them.
+
 ## Photos of you wearing your clothes
 
 This app doesn't generate images. If you want one, ask Claude for a photo prompt for an outfit. You can use it in an image tool such as the Gemini app, which has a free plan with daily limits, and Claude can attach the result.
@@ -64,6 +73,7 @@ This app doesn't generate images. If you want one, ask Claude for a photo prompt
 - Your photos, cutouts and wardrobe are stored in `~/Wardrobe`. The gallery is only reachable from your own computer.
 - Cutouts are made on your computer.
 - Claude has to look at your photos to catalog them, so they are sent to Anthropic as part of your Claude session and count toward your plan.
+- For product photos, your computer searches for and downloads from shop websites.
 - For weather, your city or its coordinates go to [Open-Meteo](https://open-meteo.com), which is free for non-commercial use.
 - An Anthropic API key is optional. With one, the gallery can catalog dropped photos by itself, billed to that key.
 

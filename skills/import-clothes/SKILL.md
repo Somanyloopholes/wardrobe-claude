@@ -55,7 +55,7 @@ Write `<work>/manifest.json`:
 }
 ```
 
-- `part`: `upperbody` tops, `wholebody_up` jackets and coats, `wholebody` dresses and jumpsuits, `lowerbody` trousers, shorts and skirts, `shoes`, `accessories_up` everything else. A pair of shoes is one item.
+- `part`: `upperbody` tops, `wholebody_up` jackets and coats, `wholebody` dresses and jumpsuits, `lowerbody` trousers, shorts and skirts, `shoes`, `accessories_up` everything else. A pair of shoes is one item. Caps, beanies, belts, scarves, bags, ties, watches and jewelry are all `accessories_up`.
 - `box`: all of the item with a little room, never cutting into it.
 - `keep`: 2 to 4 points on the item's own fabric, spread out. For stripes, prints or graphics, put points on both the background color and the print. For shoes, one or more on each shoe.
 - `drop`: points on things inside or beside the box that are not the item: skin, hands, a hanger, an inner shirt, another garment.
@@ -80,9 +80,11 @@ Fix failures by editing that item, then rerun with `--only slug-a,slug-b`:
 | Edges ragged on a plain item photographed alone | Set `"method": "flat"` |
 | Still wrong after three tries | Set `"status": "hold"` |
 
-Clothes worn on a body keep that shape, and whatever an arm, hair or another layer covers is genuinely missing. Never present a cutout with a missing part as complete. Put it on hold and suggest a photo of the item laid flat on a plain surface that contrasts with it.
+Clothes worn on a body keep that shape, and whatever an arm, hair or another layer covers is genuinely missing. Never present a cutout with a missing part as complete. Put it on hold and suggest a photo of the item laid flat on a plain surface that contrasts with it, or offer to look for a product photo (the find-product-photo skill).
 
 Set `"status": "accepted"` only on items you have looked at and that pass.
+
+Do not swap in an online picture on your own. If a piece is badly wrinkled, save it as it is and offer the find-product-photo skill in one line at the end.
 
 ## 5. Save
 

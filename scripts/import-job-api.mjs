@@ -7,6 +7,7 @@ import { frameGarment, PHOTO_EXTENSIONS, readPhoto } from "./lib/imaging.mjs";
 import { atomicJson, cleanTags, today, loadLibrary, loadOutfits, OUTFIT_URL, PARTS as PART_LABELS, validateDetails } from "./lib/library.mjs";
 import { detectClothing } from "./lib/vision.mjs";
 import { addWear, loadTrips, loadWears, removeWear, withHistory } from "./lib/history.mjs";
+import { removePhotos, usePhoto } from "./lib/photos.mjs";
 import { cutOut } from "./lib/segment.mjs";
 
 const API_ROOT = "/api/import/jobs";
@@ -294,6 +295,13 @@ export function wardrobeImportApi(options = {}) {
         await atomicJson(importedFile, records);
         return json(res, 200, withHistory([record], await loadWears(config))[0]);
       }
+      const photoMatch = url.pathname.match(/^\/api\/import\/wardrobe\/([\w-]+)\/photo$/);
+      if (photoMatch && req.method === "POST") {
+        const { use } = await body(req);
+        let item;
+        try { ({ item } = await usePhoto(config, photoMatch[1], use)); } catch (error) { throw Object.assign(error, { status: error.status || 400 }); }
+        return json(res, 200, withHistory([item], await loadWears(config))[0]);
+      }
       const wardrobeDeleteMatch = url.pathname.match(/^\/api\/import\/wardrobe\/(import-[a-f0-9-]{36})$/i);
       if (wardrobeDeleteMatch && req.method === "DELETE") {
         const id = wardrobeDeleteMatch[1];
@@ -301,10 +309,7 @@ export function wardrobeImportApi(options = {}) {
         const next = records.filter((record) => record.id !== id);
         if (next.length === records.length) return json(res, 404, { error: "Imported wardrobe item not found" });
         await atomicJson(importedFile, next);
-        await Promise.all([
-          rm(path.join(libraryAssetDir, `${id}-garment.png`), { force: true }),
-          rm(path.join(libraryAssetDir, `${id}-modeled.png`), { force: true }),
-        ]);
+        await removePhotos(config, id);
         return json(res, 200, { deleted: true, id });
       }
       const libraryAssetMatch = url.pathname.match(/^\/api\/import\/library\/([\w.-]+)$/i);
