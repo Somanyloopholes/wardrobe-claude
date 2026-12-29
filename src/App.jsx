@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Plus, Trash, X } from "@phosphor-icons/react";
 import { WardrobeImportFlow } from "./import-flow.jsx";
+import { PLACEHOLDER_PARTS } from "../scripts/lib/placeholder-parts.mjs";
 import { OptimizedImage } from "./OptimizedImage.jsx";
 
 const TYPES = [
@@ -334,7 +335,38 @@ function ColorControl({ label, field, value, palette, onChange, sampling, setSam
   );
 }
 
-function ItemEditor({ draft, setDraft, palette, sampling, setSampling, sampleStatus }) {
+const colorKey = (colors) => Object.entries(colors || {}).sort().map((entry) => entry.join(":")).join(",");
+
+/** One picker for each part of a placeholder drawing. Parts left alone follow the main color. */
+function PlaceholderColors({ item, draft, setDraft }) {
+  const names = item.part === draft.part ? PLACEHOLDER_PARTS[item.part]?.[item.placeholder.style] : null;
+  if (!names) return null;
+  const colors = draft.placeholderColors;
+  const change = (name, color) => setDraft((current) => {
+    const next = { ...current.placeholderColors };
+    if (color) next[name] = color; else delete next[name];
+    return { ...current, placeholderColors: next };
+  });
+  return (
+    <fieldset className="part-colors">
+      <legend>Placeholder parts</legend>
+      <div>
+        {names.map((name) => (
+          <div className="part-color" key={name}>
+            <label>
+              <input type="color" value={colors[name] || draft.color || "#9a9286"} data-auto={!colors[name]} onChange={(event) => change(name, event.target.value)} />
+              <span>{name[0].toUpperCase() + name.slice(1)}</span>
+            </label>
+            {colors[name] ? <button type="button" onClick={() => change(name, null)} aria-label={`Reset ${name} color`}>Reset</button> : <small>Auto</small>}
+          </div>
+        ))}
+      </div>
+      <p>Save to redraw the placeholder.</p>
+    </fieldset>
+  );
+}
+
+function ItemEditor({ item, draft, setDraft, palette, sampling, setSampling, sampleStatus }) {
   const suggestedSecondary = palette.find((color) => color.toLowerCase() !== draft.color?.toLowerCase()) || "#9a9286";
 
   return (
@@ -388,6 +420,8 @@ function ItemEditor({ draft, setDraft, palette, sampling, setSampling, sampleSta
         <p className="color-help" aria-live="polite">{sampling ? `Click anywhere on the garment to sample the ${sampling} color.` : sampleStatus || "Primary colors come from the image. A secondary is suggested only when a distinct color has meaningful coverage."}</p>
       </fieldset>
 
+      {item.placeholder && item.image === item.placeholderImage && <PlaceholderColors item={item} draft={draft} setDraft={setDraft} />}
+
       <div className="field details-field">
         <span>Details</span>
         <TagEditor tags={draft.tags} onChange={(tags) => setDraft((current) => ({ ...current, tags }))} />
@@ -405,7 +439,7 @@ function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash, o
   const [sampling, setSampling] = useState(null);
   const [sampleStatus, setSampleStatus] = useState("");
   const [palette, setPalette] = useState(item.palette || []);
-  const [draft, setDraft] = useState({ name: item.name || "", part: item.part, color: item.color || "#9a9286", secondaryColor: item.secondaryColor || null, tags: [...(item.tags || [])], price: item.price ?? "" });
+  const [draft, setDraft] = useState({ name: item.name || "", part: item.part, color: item.color || "#9a9286", secondaryColor: item.secondaryColor || null, tags: [...(item.tags || [])], price: item.price ?? "", placeholderColors: { ...item.placeholder?.colors } });
   const [shaking, setShaking] = useState(false);
   const [closeBlocked, setCloseBlocked] = useState(false);
   const type = TYPE_MAP[item.part]?.singular || "Wardrobe item";
@@ -424,6 +458,7 @@ function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash, o
       secondaryColor: draft.secondaryColor?.toLowerCase() || null,
       tags: normalizedTags(draft.tags),
       price: String(draft.price ?? ""),
+      placeholderColors: colorKey(draft.placeholderColors),
     }) !== JSON.stringify({
       name: (item.name || "").trim(),
       part: item.part,
@@ -431,6 +466,7 @@ function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash, o
       secondaryColor: item.secondaryColor?.toLowerCase() || null,
       tags: normalizedTags(item.tags || []),
       price: String(item.price ?? ""),
+      placeholderColors: colorKey(item.placeholder?.colors),
     });
   }, [draft, item]);
 
@@ -474,13 +510,13 @@ function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash, o
   useEffect(() => {
     setSampling(null);
     setPalette(item.palette || []);
-    setDraft({ name: item.name || "", part: item.part, color: item.color || "#9a9286", secondaryColor: item.secondaryColor || null, tags: [...(item.tags || [])], price: item.price ?? "" });
+    setDraft({ name: item.name || "", part: item.part, color: item.color || "#9a9286", secondaryColor: item.secondaryColor || null, tags: [...(item.tags || [])], price: item.price ?? "", placeholderColors: { ...item.placeholder?.colors } });
     // Only a different piece or a save resets the form, not a wear or wash update.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, item.name, item.part, item.color, item.secondaryColor, item.price, (item.tags || []).join("|")]);
+  }, [item.id, item.name, item.part, item.color, item.secondaryColor, item.price, colorKey(item.placeholder?.colors), (item.tags || []).join("|")]);
 
   const cancelEditing = () => {
-    setDraft({ name: item.name || "", part: item.part, color: item.color || "#9a9286", secondaryColor: item.secondaryColor || null, tags: [...(item.tags || [])], price: item.price ?? "" });
+    setDraft({ name: item.name || "", part: item.part, color: item.color || "#9a9286", secondaryColor: item.secondaryColor || null, tags: [...(item.tags || [])], price: item.price ?? "", placeholderColors: { ...item.placeholder?.colors } });
     setSampling(null);
     setSampleStatus("");
     onClose();
@@ -581,6 +617,7 @@ function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash, o
           {washError && <p role="alert" className="wear-error">{washError}</p>}
         </section>
         <ItemEditor
+          item={item}
           draft={draft}
           setDraft={setDraft}
           palette={palette}
@@ -672,8 +709,8 @@ export function App() {
   };
 
   const saveItem = async (updatedItem) => {
-    const { name, part, color, secondaryColor, tags, price } = updatedItem;
-    const response = await fetch(`/api/import/wardrobe/${updatedItem.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, part, color, secondaryColor, tags, price }) });
+    const { name, part, color, secondaryColor, tags, price, placeholderColors } = updatedItem;
+    const response = await fetch(`/api/import/wardrobe/${updatedItem.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, part, color, secondaryColor, tags, price, placeholderColors }) });
     const value = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(value.error || "Could not save the changes.");
     setItems((current) => current.map((item) => item.id === value.id ? value : item));

@@ -175,8 +175,9 @@ async function replace(options) {
 
 /** Draw stand-ins. An entry with an id changes that piece; one without an id adds a new piece. */
 async function placeholder(options) {
-  const { drawPlaceholder, PATTERNS, STYLES } = await import("./lib/placeholders.mjs");
-  if (options.styles) return print({ styles: Object.fromEntries(Object.entries(STYLES).map(([part, styles]) => [part, Object.keys(styles)])), patterns: PATTERNS });
+  const { drawPlaceholder, placeholderRecipe } = await import("./lib/placeholders.mjs");
+  const { PATTERNS, PLACEHOLDER_PARTS } = await import("./lib/placeholder-parts.mjs");
+  if (options.styles) return print({ stylesAndTheirParts: PLACEHOLDER_PARTS, patterns: PATTERNS });
   const { replacePhoto } = await import("./lib/photos.mjs");
   const { contactSheet } = await import("./lib/imaging.mjs");
   const input = await store.readJson(path.resolve(need(options, "file")), null);
@@ -189,12 +190,15 @@ async function placeholder(options) {
     if (entry.id && !saved) throw new Error(`${entry.id} is not in the wardrobe`);
     const label = entry.name || saved?.name || `Item ${index + 1}`;
     const details = store.validateDetails(saved ? { ...saved, color: entry.color || saved.color, secondaryColor: entry.secondaryColor === undefined ? saved.secondaryColor : entry.secondaryColor } : entry, label);
-    const bytes = await drawPlaceholder({ part: details.part, style: entry.style, color: details.color, secondaryColor: details.secondaryColor, pattern: entry.pattern }).catch((error) => { throw new Error(`${label}: ${error.message}`); });
-    drawn.push({ saved, details, bytes });
+    // The same style again means "change these colors", so earlier part colors stay.
+    const before = saved?.placeholder && (!entry.style || entry.style === saved.placeholder.style) ? saved.placeholder : null;
+    let recipe;
+    try { recipe = placeholderRecipe(details.part, { style: entry.style || before?.style, pattern: entry.pattern || before?.pattern, colors: { ...before?.colors, ...entry.colors } }); } catch (error) { throw new Error(`${label}: ${error.message}`); }
+    drawn.push({ saved, details, recipe, bytes: await drawPlaceholder({ part: details.part, color: details.color, secondaryColor: details.secondaryColor, ...recipe }) });
   }
   const results = [];
   let boardsRedrawn = 0;
-  for (const { saved, details, bytes } of drawn) {
+  for (const { saved, details, recipe, bytes } of drawn) {
     let id = saved?.id;
     if (!saved) {
       const uuid = randomUUID();
@@ -203,7 +207,12 @@ async function placeholder(options) {
       current.push({ id, ...details, palette: [details.color, details.secondaryColor].filter(Boolean), image: null, thumbnail: null, ownImage: null, modeledImage: null, addedAt: store.today(), importJobId: uuid });
       await store.atomicJson(config.libraryFile, current);
     }
-    const { boards } = await replacePhoto(config, id, bytes, { placeholder: true });
+    if (saved) {
+      const current = await store.loadLibrary(config);
+      Object.assign(current.find((item) => item.id === id), { color: details.color, secondaryColor: details.secondaryColor, palette: [details.color, details.secondaryColor].filter(Boolean) });
+      await store.atomicJson(config.libraryFile, current);
+    }
+    const { boards } = await replacePhoto(config, id, bytes, { placeholder: true, recipe });
     boardsRedrawn += boards;
     results.push({ id, name: details.name, new: !saved, image: bytes });
   }
@@ -327,7 +336,7 @@ async function importItems(options) {
 
 async function list(options) {
   const library = history.withHistory(await store.loadLibrary(config), await history.loadWears(config));
-  const items = library.filter((item) => !options.available || !item.inWash).map((item) => ({ id: item.id, name: item.name, part: item.part, color: item.color, secondaryColor: item.secondaryColor || null, tags: item.tags || [], price: item.price, inWash: item.inWash, wears: item.wears, lastWorn: item.lastWorn, idleDays: item.idleDays, photo: item.placeholderImage && item.image === item.placeholderImage ? "placeholder" : "own", file: store.localPath(config, item.image) }));
+  const items = library.filter((item) => !options.available || !item.inWash).map((item) => ({ id: item.id, name: item.name, part: item.part, color: item.color, secondaryColor: item.secondaryColor || null, tags: item.tags || [], price: item.price, inWash: item.inWash, wears: item.wears, lastWorn: item.lastWorn, idleDays: item.idleDays, photo: item.placeholderImage && item.image === item.placeholderImage ? "placeholder" : "own", ...(item.placeholder ? { placeholder: item.placeholder } : {}), file: store.localPath(config, item.image) }));
   const sheets = [];
   if (options.sheets) {
     const { contactSheet } = await import("./lib/imaging.mjs");
@@ -353,7 +362,8 @@ async function edit(options) {
   const details = store.validateDetails({ ...library[at], ...JSON.parse(need(options, "json")) }, id);
   library[at] = { ...library[at], ...details, palette: [details.color, details.secondaryColor].filter(Boolean) };
   await store.atomicJson(config.libraryFile, library);
-  print({ id, ...details });
+  const { redrawPlaceholder } = await import("./lib/photos.mjs");
+  print({ id, ...details, placeholderRedrawn: await redrawPlaceholder(config, id) });
 }
 
 async function outfits(options) {

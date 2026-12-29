@@ -7,7 +7,8 @@ import { frameGarment, PHOTO_EXTENSIONS, readPhoto } from "./lib/imaging.mjs";
 import { atomicJson, cleanTags, today, loadLibrary, loadOutfits, OUTFIT_URL, PARTS as PART_LABELS, validateDetails } from "./lib/library.mjs";
 import { detectClothing } from "./lib/vision.mjs";
 import { addWear, loadTrips, loadWears, removeWear, withHistory } from "./lib/history.mjs";
-import { removePhotos, usePhoto } from "./lib/photos.mjs";
+import { placeholderRecipe } from "./lib/placeholders.mjs";
+import { redrawPlaceholder, removePhotos, usePhoto } from "./lib/photos.mjs";
 import { cutOut } from "./lib/segment.mjs";
 
 const API_ROOT = "/api/import/jobs";
@@ -290,10 +291,15 @@ export function wardrobeImportApi(options = {}) {
         const record = records.find((entry) => entry.id === wardrobeEdit[1]);
         if (!record) return json(res, 404, { error: "Wardrobe item not found" });
         let details;
-        try { details = validateDetails({ ...record, ...input }); } catch (error) { throw Object.assign(error, { status: 400 }); }
+        try {
+          details = validateDetails({ ...record, ...input });
+          if (input.placeholderColors && record.placeholder && details.part === record.part) record.placeholder = placeholderRecipe(record.part, { ...record.placeholder, colors: input.placeholderColors });
+        } catch (error) { throw Object.assign(error, { status: 400 }); }
         Object.assign(record, details, { palette: [details.color, details.secondaryColor].filter(Boolean) });
         await atomicJson(importedFile, records);
-        return json(res, 200, withHistory([record], await loadWears(config))[0]);
+        await redrawPlaceholder(config, record.id);
+        const saved = (await loadImported()).find((entry) => entry.id === record.id);
+        return json(res, 200, withHistory([saved], await loadWears(config))[0]);
       }
       const photoMatch = url.pathname.match(/^\/api\/import\/wardrobe\/([\w-]+)\/photo$/);
       if (photoMatch && req.method === "POST") {

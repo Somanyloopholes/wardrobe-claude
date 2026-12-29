@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { localPath, outfitKey, stableUuid, validateDetails, validateOutfit } from "../scripts/lib/library.mjs";
 import { cropRegion, removeSpecks } from "../scripts/lib/segment.mjs";
 import { addWear, outfitWarnings, removeWear, similarPieces, wardrobeStats, withHistory } from "../scripts/lib/history.mjs";
-import { drawPlaceholder, STYLES } from "../scripts/lib/placeholders.mjs";
+import { drawPlaceholder, placeholderRecipe } from "../scripts/lib/placeholders.mjs";
+import { PLACEHOLDER_PARTS } from "../scripts/lib/placeholder-parts.mjs";
 import sharp from "sharp";
 import { findPlace, forecast } from "../scripts/lib/weather.mjs";
 import { atomicJson, daysBetween, isDate, loadLibrary, today } from "../scripts/lib/library.mjs";
@@ -130,12 +131,19 @@ test("weather: places narrow by state, and missing days are not invented", async
   assert.deepEqual([result.days[0].conditions, result.days[0].high, result.days[0].snow], ["snow", 31, true]);
 });
 
-test("every placeholder draws, in light and dark colors", async () => {
-  for (const [part, styles] of Object.entries(STYLES)) for (const style of Object.keys(styles)) for (const color of ["#0b0b0c", "#ffffff"]) {
-    const { channels } = await sharp(await drawPlaceholder({ part, style, color }, 200)).stats();
-    assert.equal(channels[3].min, 0, style);
-    assert.equal(channels[3].max, 255, style);
+test("every part of every placeholder takes its own color", async () => {
+  const draw = async (options) => (await sharp(await drawPlaceholder({ color: "#8a8a8a", ...options }, 160)).raw().toBuffer());
+  for (const [part, styles] of Object.entries(PLACEHOLDER_PARTS)) for (const [style, names] of Object.entries(styles)) {
+    const plain = await draw({ part, style });
+    for (const name of names) assert.ok(!plain.equals(await draw({ part, style, colors: { [name]: "#ff00aa" } })), `${style}: ${name} changes nothing`);
   }
-  await assert.rejects(drawPlaceholder({ part: "shoes", style: "t-shirt", color: "#ffffff" }), /style must be/);
-  await assert.rejects(drawPlaceholder({ part: "upperbody", style: "constructor", color: "#ffffff" }), /style must be/);
+});
+
+test("placeholder recipes are checked", () => {
+  assert.deepEqual(placeholderRecipe("shoes", { style: "sneaker", colors: { sole: "#ABCDEF", laces: null } }), { style: "sneaker", pattern: "solid", colors: { sole: "#abcdef" } });
+  assert.throws(() => placeholderRecipe("shoes", { style: "t-shirt" }), /style must be/);
+  assert.throws(() => placeholderRecipe("upperbody", { style: "constructor" }), /style must be/);
+  assert.throws(() => placeholderRecipe("shoes", { style: "boot", colors: { sleeves: "#ffffff" } }), /no part called sleeves/);
+  assert.throws(() => placeholderRecipe("shoes", { style: "boot", colors: { sole: 'red"/><script>' } }), /must look like/);
+  assert.throws(() => placeholderRecipe("shoes", { style: "boot", pattern: "check" }), /only comes in solid/);
 });

@@ -60,7 +60,7 @@ Photograph three tops or jackets, two bottoms and two pairs of shoes. Skip socks
 
 ### Don't want to photograph everything?
 
-List your clothes in plain words and Claude adds each one with a drawing in the right type and color. The same works for a piece whose photo is wrinkled or badly cut out. Your own photo is always kept, and you can switch between the two in the gallery. When you photograph a piece later, it replaces the drawing and keeps its history.
+List your clothes in plain words and Claude adds each one with a drawing in the right type and color. Any color works, and each part can have its own: sleeves, collar, pockets, soles, laces and more. Change a color in the gallery and the drawing updates. The same works for a piece whose photo is wrinkled or badly cut out. Your own photo is always kept, and you can switch between the two in the gallery. When you photograph a piece later, it replaces the drawing and keeps its history.
 
 ![Placeholders](docs/screenshots/placeholders.jpg)
 

@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { outfitBoard } from "./imaging.mjs";
+import { drawPlaceholder, placeholderRecipe } from "./placeholders.mjs";
 import { atomicJson, LIBRARY_URL, loadLibrary, loadOutfits, localPath, OUTFIT_URL, stableUuid } from "./library.mjs";
 
 /** The user's own photo and the stand-in. Pieces from before this feature only have their own. */
@@ -35,7 +36,7 @@ const find = (library, id) => {
 };
 
 /** Give a piece a new picture. Its details, wears and outfits stay, and so does its other picture. */
-export async function replacePhoto(config, id, bytes, { placeholder: standIn = false } = {}) {
+export async function replacePhoto(config, id, bytes, { placeholder: standIn = false, recipe = null } = {}) {
   const library = await loadLibrary(config);
   const item = find(library, id);
   const { own, placeholder } = photosOf(item);
@@ -47,6 +48,8 @@ export async function replacePhoto(config, id, bytes, { placeholder: standIn = f
   const previous = kind === "placeholder" ? placeholder : own;
   item.ownImage = kind === "own" ? url : own;
   item.placeholderImage = kind === "placeholder" ? url : placeholder;
+  // A picture the user supplied as a stand-in has no recipe, so it is never redrawn.
+  if (standIn) item.placeholder = recipe;
   const boards = await show(config, library, item, url);
   if (previous && previous !== url) await rm(localPath(config, previous), { force: true });
   return { item, boards };
@@ -63,6 +66,30 @@ export async function usePhoto(config, id, kind) {
   item.ownImage = own;
   item.placeholderImage = placeholder;
   return { item, boards: await show(config, library, item, image) };
+}
+
+/**
+ * Draw a piece's placeholder again after its colors changed. Leaves the choice
+ * between photo and placeholder alone. Returns false when there is nothing to draw.
+ */
+export async function redrawPlaceholder(config, id) {
+  const library = await loadLibrary(config);
+  const item = find(library, id);
+  if (!item.placeholder || !item.placeholderImage) return false;
+  // A drawing of a shirt can't become shoes: keep it if the category moved on.
+  try { placeholderRecipe(item.part, item.placeholder); } catch { return false; }
+  const bytes = await drawPlaceholder({ part: item.part, color: item.color, secondaryColor: item.secondaryColor, ...item.placeholder });
+  const previous = item.placeholderImage;
+  const showing = item.image === previous;
+  const name = `${id}-placeholder-${stableUuid(bytes).slice(0, 8)}.png`;
+  const url = `${LIBRARY_URL}/${name}`;
+  if (url === previous) return false;
+  await writeFile(path.join(config.importedDir, name), bytes);
+  item.placeholderImage = url;
+  if (showing) await show(config, library, item, url);
+  else await atomicJson(config.libraryFile, library);
+  await rm(localPath(config, previous), { force: true });
+  return true;
 }
 
 /** Every picture that belongs to a deleted piece. */
