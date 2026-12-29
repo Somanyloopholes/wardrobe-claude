@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Command line used by the Claude skills. Prints JSON on stdout, progress on stderr.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -14,11 +14,12 @@ const HELP = `wardrobe <command>
 
   status                                 What is installed, configured and saved
   prep <folder|photo...> | --inbox       Ready photos for cataloging; prints the work folder
-  fetch <link...>                        Ready product photos from shop pages or image links
   cut --work DIR [--only a,b]            Cut out manifest items marked "cut"
   import --work DIR [--dry-run]          Save accepted items to the wardrobe
-  replace <id> --work DIR --slug SLUG    Give a saved piece a new picture, keeping the old one
-  use-photo <id> own|online              Switch a piece between its two pictures
+  placeholder --file FILE | --styles     Draw stand-ins for new or saved pieces
+  replace <id> --work DIR --slug SLUG [--as-placeholder]
+                                         Give a saved piece a new picture
+  use-photo <id> own|placeholder              Switch a piece between its two pictures
   list [--sheets DIR] [--available]      Every piece, with wears, wash status and file paths
   edit <id> --json '{"name":"..."}'      Fix a piece's details or price
   outfits --file FILE [--replace]        Check outfits, build boards, save them
@@ -44,7 +45,7 @@ const HELP = `wardrobe <command>
 const config = loadConfig();
 const log = (message) => process.stderr.write(`${message}\n`);
 const print = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
-const FLAGS = new Set(["inbox", "dry-run", "replace", "help", "available", "wash", "all", "save", "list"]);
+const FLAGS = new Set(["inbox", "dry-run", "replace", "help", "available", "wash", "all", "save", "list", "styles", "as-placeholder"]);
 const VALUES = new Set(["work", "only", "sheets", "json", "file", "garment", "outfit", "note", "photo", "date", "entry", "days", "place", "start", "end", "remove", "slug"]);
 
 function parse(argv) {
@@ -119,17 +120,17 @@ async function prep(options) {
   await prepare(files.map((file) => ({ source: file, label: path.basename(file) })), options);
 }
 
-/** Turn photos into a work folder that Claude can read. entries: [{ source, label, bytes?, page? }] */
-async function prepare(entries, options, extra = {}) {
+/** Turn photos into a work folder that Claude can read. entries: [{ source, label }] */
+async function prepare(entries, options) {
   const { contactSheet, readPhoto, rulerView } = await import("./lib/imaging.mjs");
   const sharp = (await import("sharp")).default;
   const work = options.work ? path.resolve(options.work) : await mkdtemp(path.join(os.tmpdir(), "wardrobe-"));
   for (const name of ["photos", "views", "sheets", "crops", "items", "proofs"]) await mkdir(path.join(work, name), { recursive: true });
   const photos = [];
-  const skipped = extra.skipped || [];
+  const skipped = [];
   const hashes = new Map();
-  for (const { source, label, page, bytes: given } of entries) {
-    const bytes = given || await readFile(source);
+  for (const { source, label } of entries) {
+    const bytes = await readFile(source);
     const hash = createHash("sha256").update(bytes).digest("hex");
     if (hashes.has(hash)) { skipped.push({ source, reason: `identical to ${hashes.get(hash)}` }); continue; }
     try {
@@ -138,7 +139,7 @@ async function prepare(entries, options, extra = {}) {
       const { width, height } = await sharp(png).metadata();
       await sharp(png).flatten({ background: "#ffffff" }).jpeg({ quality: 95 }).toFile(path.join(work, "photos", `${id}.jpg`));
       await writeFile(path.join(work, "views", `${id}.jpg`), await rulerView(png));
-      photos.push({ id, source, label, ...(page ? { page } : {}), width, height, view: path.join(work, "views", `${id}.jpg`) });
+      photos.push({ id, source, label, width, height, view: path.join(work, "views", `${id}.jpg`) });
       hashes.set(hash, id);
       log(`${id}  ${label}`);
     } catch (error) { skipped.push({ source, reason: error.message }); }
@@ -152,34 +153,7 @@ async function prepare(entries, options, extra = {}) {
     sheets.push(file);
   }
   await store.atomicJson(path.join(work, "photos.json"), { inbox: Boolean(options.inbox), photos });
-  print({ work, ...(extra.products ? { products: extra.products } : {}), sheets, photos, skipped, manifest: path.join(work, "manifest.json") });
-}
-
-async function fetchPhotos(options) {
-  const { fetchProduct } = await import("./lib/fetch-product.mjs");
-  if (!options._.length) throw new Error("Give one or more links to a product page or an image");
-  if (options._.length > 12) throw new Error("Use 12 links or fewer at a time");
-  const entries = [];
-  const products = [];
-  const skipped = [];
-  for (const link of options._) {
-    try {
-      const { page, product, images, problems } = await fetchProduct(link);
-      const host = new URL(page).hostname.replace(/^www\./, "");
-      const first = entries.length;
-      images.forEach((image, index) => entries.push({ source: image.url, page, bytes: image.bytes, label: `${host} ${index + 1}` }));
-      products.push({ page, ...product, photos: entries.length - first });
-      problems.forEach((reason) => skipped.push({ source: link, reason }));
-    } catch (error) { skipped.push({ source: link, reason: error.message, ...(error.refused ? { refused: true } : {}) }); }
-  }
-  if (!entries.length) throw new Error(`No photos came back. ${skipped.map((entry) => entry.reason).join("; ")}`);
-  await prepare(entries, options, { products, skipped });
-}
-
-/** The page a work photo came from, or null when it is the user's own photo. */
-async function originOf(work, photoId) {
-  const { photos } = await store.readJson(path.join(work, "photos.json"), { photos: [] });
-  return photos.find((photo) => photo.id === photoId)?.page || null;
+  print({ work, sheets, photos, skipped, manifest: path.join(work, "manifest.json") });
 }
 
 async function checkedCutout(work, slug) {
@@ -195,9 +169,52 @@ async function replace(options) {
   const work = path.resolve(need(options, "work"));
   const item = (await readManifest(work)).items.find((entry) => entry.slug === need(options, "slug"));
   if (!item) throw new Error(`${options.slug} is not in this work folder`);
-  const source = await originOf(work, item.photo);
-  const result = await replacePhoto(config, options._[0], await checkedCutout(work, item.slug), { source });
-  print({ id: result.item.id, name: result.item.name, showing: source ? "online" : "own", source, keptOther: Boolean(source ? result.item.ownImage : result.item.onlineImage), boardsRedrawn: result.boards });
+  const result = await replacePhoto(config, options._[0], await checkedCutout(work, item.slug), { placeholder: options["as-placeholder"] });
+  print({ id: result.item.id, name: result.item.name, showing: options["as-placeholder"] ? "placeholder" : "own", keptOther: Boolean(options["as-placeholder"] ? result.item.ownImage : result.item.placeholderImage), boardsRedrawn: result.boards });
+}
+
+/** Draw stand-ins. An entry with an id changes that piece; one without an id adds a new piece. */
+async function placeholder(options) {
+  const { drawPlaceholder, PATTERNS, STYLES } = await import("./lib/placeholders.mjs");
+  if (options.styles) return print({ styles: Object.fromEntries(Object.entries(STYLES).map(([part, styles]) => [part, Object.keys(styles)])), patterns: PATTERNS });
+  const { replacePhoto } = await import("./lib/photos.mjs");
+  const { contactSheet } = await import("./lib/imaging.mjs");
+  const input = await store.readJson(path.resolve(need(options, "file")), null);
+  if (!Array.isArray(input?.items) || !input.items.length) throw new Error("The file must contain an items array");
+  const library = await store.loadLibrary(config);
+  const drawn = [];
+  // Draw and check everything first, so one bad entry changes nothing.
+  for (const [index, entry] of input.items.entries()) {
+    const saved = entry.id ? library.find((item) => item.id === entry.id) : null;
+    if (entry.id && !saved) throw new Error(`${entry.id} is not in the wardrobe`);
+    const label = entry.name || saved?.name || `Item ${index + 1}`;
+    const details = store.validateDetails(saved ? { ...saved, color: entry.color || saved.color, secondaryColor: entry.secondaryColor === undefined ? saved.secondaryColor : entry.secondaryColor } : entry, label);
+    const bytes = await drawPlaceholder({ part: details.part, style: entry.style, color: details.color, secondaryColor: details.secondaryColor, pattern: entry.pattern }).catch((error) => { throw new Error(`${label}: ${error.message}`); });
+    drawn.push({ saved, details, bytes });
+  }
+  const results = [];
+  let boardsRedrawn = 0;
+  for (const { saved, details, bytes } of drawn) {
+    let id = saved?.id;
+    if (!saved) {
+      const uuid = randomUUID();
+      id = `import-${uuid}`;
+      const current = await store.loadLibrary(config);
+      current.push({ id, ...details, palette: [details.color, details.secondaryColor].filter(Boolean), image: null, thumbnail: null, ownImage: null, modeledImage: null, addedAt: store.today(), importJobId: uuid });
+      await store.atomicJson(config.libraryFile, current);
+    }
+    const { boards } = await replacePhoto(config, id, bytes, { placeholder: true });
+    boardsRedrawn += boards;
+    results.push({ id, name: details.name, new: !saved, image: bytes });
+  }
+  const folder = await mkdtemp(path.join(os.tmpdir(), "wardrobe-"));
+  const sheets = [];
+  for (let start = 0; start < results.length; start += 20) {
+    const file = path.join(folder, `placeholders-${sheets.length + 1}.jpg`);
+    await writeFile(file, await contactSheet(results.slice(start, start + 20).map(({ image, name }) => ({ image, label: name })), { columns: 5, cell: 260, background: "#f4f0e8" }));
+    sheets.push(file);
+  }
+  return print({ added: results.filter((result) => result.new).length, changed: results.filter((result) => !result.new).length, boardsRedrawn, sheets, items: results.map(({ id, name }) => ({ id, name })) });
 }
 
 async function switchPhoto(options) {
@@ -278,14 +295,14 @@ async function importItems(options) {
     const details = store.validateDetails(item, item.slug);
     const bytes = await checkedCutout(work, item.slug);
     const uuid = store.stableUuid(bytes);
-    prepared.push({ details, bytes, uuid, id: `import-${uuid}`, page: await originOf(work, item.photo) });
+    prepared.push({ details, bytes, uuid, id: `import-${uuid}` });
   }
   const library = await store.loadLibrary(config);
   let added = 0;
-  for (const { details, uuid, id, page } of prepared) {
+  for (const { details, uuid, id } of prepared) {
     const url = `${store.LIBRARY_URL}/${id}-garment.png`;
     const { inWash, price, ...described } = details;
-    const record = { id, ...described, ...(price === null ? {} : { price }), palette: [details.color, details.secondaryColor].filter(Boolean), image: url, thumbnail: url, ...(page ? { onlineImage: url, onlineSource: page } : { ownImage: url }), importJobId: uuid };
+    const record = { id, ...described, ...(price === null ? {} : { price }), palette: [details.color, details.secondaryColor].filter(Boolean), image: url, thumbnail: url, ownImage: url, importJobId: uuid };
     const at = library.findIndex((entry) => entry.id === id);
     if (at === -1) { library.push({ price: null, ...record, modeledImage: null, inWash: false, addedAt: store.today() }); added += 1; } else library[at] = { ...library[at], ...record };
   }
@@ -310,7 +327,7 @@ async function importItems(options) {
 
 async function list(options) {
   const library = history.withHistory(await store.loadLibrary(config), await history.loadWears(config));
-  const items = library.filter((item) => !options.available || !item.inWash).map((item) => ({ id: item.id, name: item.name, part: item.part, color: item.color, secondaryColor: item.secondaryColor || null, tags: item.tags || [], price: item.price, inWash: item.inWash, wears: item.wears, lastWorn: item.lastWorn, idleDays: item.idleDays, photo: item.onlineImage && item.image === item.onlineImage ? "online" : "own", file: store.localPath(config, item.image) }));
+  const items = library.filter((item) => !options.available || !item.inWash).map((item) => ({ id: item.id, name: item.name, part: item.part, color: item.color, secondaryColor: item.secondaryColor || null, tags: item.tags || [], price: item.price, inWash: item.inWash, wears: item.wears, lastWorn: item.lastWorn, idleDays: item.idleDays, photo: item.placeholderImage && item.image === item.placeholderImage ? "placeholder" : "own", file: store.localPath(config, item.image) }));
   const sheets = [];
   if (options.sheets) {
     const { contactSheet } = await import("./lib/imaging.mjs");
@@ -543,7 +560,7 @@ async function attach(options) {
 }
 
 const commands = {
-  status, prep, fetch: fetchPhotos, cut, replace, "use-photo": switchPhoto, import: importItems, list, edit, outfits, wear, wash, clean, stats, weather, trip, buy, prompt, attach,
+  status, prep, placeholder, cut, replace, "use-photo": switchPhoto, import: importItems, list, edit, outfits, wear, wash, clean, stats, weather, trip, buy, prompt, attach,
   unwear: async (options) => {
     if (!await history.removeWear(config, need(options, "entry"))) throw new Error("No wear entry has that id");
     print({ removed: options.entry });

@@ -27,6 +27,10 @@ If this is their first import, suggest starting with about 7 pieces, such as thr
 
 Keep the `work` path it prints. Report anything in `skipped`.
 
+If the user would rather not photograph some clothes, use the use-placeholder skill for those.
+
+If a photo is of a piece that is already saved as a placeholder, cut it out and use `wardrobe replace <id> --work "<work>" --slug <slug>` in place of `import`, so its history stays.
+
 ## 3. Look and list
 
 Read every image in `sheets` for an overview, then read each photo's `view`. The view has a 0 to 1000 ruler along the top and left with gridlines every 100. All coordinates use that scale, where 1000 is the full width or the full height.
@@ -80,11 +84,11 @@ Fix failures by editing that item, then rerun with `--only slug-a,slug-b`:
 | Edges ragged on a plain item photographed alone | Set `"method": "flat"` |
 | Still wrong after three tries | Set `"status": "hold"` |
 
-Clothes worn on a body keep that shape, and whatever an arm, hair or another layer covers is genuinely missing. Never present a cutout with a missing part as complete. Put it on hold and suggest a photo of the item laid flat on a plain surface that contrasts with it, or offer to look for a product photo (the find-product-photo skill).
+Clothes worn on a body keep that shape, and whatever an arm, hair or another layer covers is genuinely missing. Never present a cutout with a missing part as complete. Put it on hold and suggest a photo of the item laid flat on a plain surface that contrasts with it, or offer a placeholder (the use-placeholder skill).
 
 Set `"status": "accepted"` only on items you have looked at and that pass.
 
-Do not swap in an online picture on your own. If a piece is badly wrinkled, save it as it is and offer the find-product-photo skill in one line at the end.
+If a piece is badly wrinkled, save it as it is and offer a placeholder in one line at the end (the use-placeholder skill).
 
 ## 5. Save
 

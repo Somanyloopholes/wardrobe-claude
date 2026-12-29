@@ -23,7 +23,7 @@ Dress for `feelsLikeLow` and `feelsLikeHigh`, not only the high. Choose shoes fo
 
 Run `wardrobe list --sheets "<temporary folder>"` and `wardrobe stats`.
 
-Read every sheet. Style from what you see, not only from names and colors. If the wardrobe is empty, offer the import-clothes skill.
+Read every sheet. Style from what you see, not only from names and colors. A piece with `photo: "placeholder"` is a drawing, so rely on its type, color and tags, and don't comment on its fit or texture. If the wardrobe is empty, offer the import-clothes skill.
 
 - Leave out pieces with `inWash: true` when the outfit is for today or tomorrow, unless the user says they will be ready.
 - `recent` in the stats holds the last 14 days. Do not repeat a whole outfit from it, and rotate shirts and other visible pieces. Jeans, plain shoes and coats can repeat.

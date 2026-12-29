@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { localPath, outfitKey, stableUuid, validateDetails, validateOutfit } from "../scripts/lib/library.mjs";
 import { cropRegion, removeSpecks } from "../scripts/lib/segment.mjs";
 import { addWear, outfitWarnings, removeWear, similarPieces, wardrobeStats, withHistory } from "../scripts/lib/history.mjs";
-import { checkAddress, fetchProduct, readProductPage } from "../scripts/lib/fetch-product.mjs";
+import { drawPlaceholder, STYLES } from "../scripts/lib/placeholders.mjs";
+import sharp from "sharp";
 import { findPlace, forecast } from "../scripts/lib/weather.mjs";
 import { atomicJson, daysBetween, isDate, loadLibrary, today } from "../scripts/lib/library.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -129,24 +130,12 @@ test("weather: places narrow by state, and missing days are not invented", async
   assert.deepEqual([result.days[0].conditions, result.days[0].high, result.days[0].snow], ["snow", 31, true]);
 });
 
-test("product pages: finds the product's own photos", () => {
-  const html = `<title>Shop</title><meta property="og:image" content="/img/a.jpg?w=1&amp;h=2"><script type="application/ld+json">{broken</script>
-    <script type="application/ld+json">{"@graph":[{"@type":"WebPage"},{"@type":["Product"],"name":"Cord &amp; Sherpa Jacket","brand":{"name":"Acme"},"color":"Rust","image":[{"url":"https://cdn.example/1.jpg"},"javascript:alert(1)","https://cdn.example/1.jpg"]}]}</script>`;
-  assert.deepEqual(readProductPage(html, new URL("https://shop.example/p/1")), { name: "Cord & Sherpa Jacket", brand: "Acme", color: "Rust", images: ["https://cdn.example/1.jpg", "https://shop.example/img/a.jpg?w=1&h=2"] });
-});
-
-test("links can't reach this computer or its network", async () => {
-  const to = (address, family = 4) => async () => [{ address, family }];
-  for (const link of ["http://127.0.0.1:5173/", "http://192.168.1.1/", "http://169.254.169.254/latest", "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://2130706433/", "file:///etc/passwd", "http://user:pw@8.8.8.8/"]) await assert.rejects(checkAddress(new URL(link)), link);
-  await assert.rejects(checkAddress(new URL("https://shop.example"), to("10.0.0.5")), /private/);
-  await assert.rejects(checkAddress(new URL("https://shop.example"), to("fd00::1", 6)), /private/);
-  await checkAddress(new URL("https://shop.example"), to("93.184.216.34"));
-});
-
-test("a shop that refuses is reported, and redirects to a private address are stopped", async (t) => {
-  const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
-  const mock = t.mock.method(globalThis, "fetch", async () => new Response("no", { status: 403 }));
-  await assert.rejects(fetchProduct("https://shop.example/p", { lookup }), (error) => error.refused === true);
-  mock.mock.mockImplementation(async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/secret" } }));
-  await assert.rejects(fetchProduct("https://shop.example/p", { lookup }), /private/);
+test("every placeholder draws, in light and dark colors", async () => {
+  for (const [part, styles] of Object.entries(STYLES)) for (const style of Object.keys(styles)) for (const color of ["#0b0b0c", "#ffffff"]) {
+    const { channels } = await sharp(await drawPlaceholder({ part, style, color }, 200)).stats();
+    assert.equal(channels[3].min, 0, style);
+    assert.equal(channels[3].max, 255, style);
+  }
+  await assert.rejects(drawPlaceholder({ part: "shoes", style: "t-shirt", color: "#ffffff" }), /style must be/);
+  await assert.rejects(drawPlaceholder({ part: "upperbody", style: "constructor", color: "#ffffff" }), /style must be/);
 });

@@ -16,7 +16,7 @@ If a gallery is already running, give its address instead of starting another.
 ## What the gallery does
 
 - Browse and filter pieces, edit names, categories, colors and tags, and delete pieces.
-- Switch a piece between the user's own photo and a product photo, when it has both.
+- Switch a piece between the user's own photo and a placeholder, and filter to the pieces that still use one.
 - See saved outfits in the Outfits tab, and packing lists to tick off in the Trips tab.
 - Log a wear, put pieces in the wash, and filter by what is in the wash or not worn in 60 days.
 - Drop or paste photos. They wait in the inbox until the import-clothes skill catalogs them. With an Anthropic API key, the gallery catalogs them itself.

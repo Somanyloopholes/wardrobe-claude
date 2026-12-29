@@ -17,6 +17,7 @@ const TYPE_MAP = Object.fromEntries(TYPES.map((type) => [type.id, type]));
 const FILTERS = {
   wash: { label: "In the wash", test: (item) => item.inWash },
   idle: { label: "Not worn in 60 days", test: (item) => item.idleDays >= 60 },
+  placeholder: { label: "Placeholders", test: (item) => Boolean(item.placeholderImage) && item.image === item.placeholderImage },
 };
 const TYPE_ORDER = Object.fromEntries(TYPES.slice(1).map((type, index) => [type.id, index]));
 
@@ -159,16 +160,14 @@ function WearButton({ value, onWear, onUndo, className }) {
   );
 }
 
-/** Says when a picture is the shop's and not the user's own, and lets them switch. */
+/** Says when a picture is a stand-in and not the real thing, and lets the user switch. */
 function PhotoSource({ item, onPhoto, onError }) {
-  const online = item.image === item.onlineImage;
-  let host = "";
-  try { const url = new URL(item.onlineSource); if (/^https?:$/.test(url.protocol)) host = url.hostname.replace(/^www\./, ""); } catch { /* No link to show. */ }
-  const change = () => onPhoto(item, online ? "own" : "online").then(() => onError(""), (error) => onError(error.message));
+  const standIn = item.image === item.placeholderImage;
+  const change = () => onPhoto(item, standIn ? "own" : "placeholder").then(() => onError(""), (error) => onError(error.message));
   return (
     <div className="photo-source">
-      <p>{online ? "Showing a product photo" : "Showing your photo"}{online && host && <> from <a href={item.onlineSource} target="_blank" rel="noreferrer noopener">{host}</a></>}</p>
-      {(online ? item.ownImage : item.onlineImage) && <button type="button" className="secondary-button" onClick={change}>{online ? "Use my photo" : "Use product photo"}</button>}
+      <p>{standIn ? (item.ownImage ? "Showing a placeholder" : "This is a placeholder. Photograph it any time to replace it.") : "Showing your photo"}</p>
+      {item.ownImage && <button type="button" className="secondary-button" onClick={change}>{standIn ? "Use my photo" : "Use placeholder"}</button>}
     </div>
   );
 }
@@ -578,7 +577,7 @@ function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash, o
             <WearButton key={item.id} className="secondary-button" value={{ garmentIds: [item.id] }} onWear={onWear} onUndo={onUndo} />
             <button type="button" className="secondary-button" aria-pressed={item.inWash} onClick={() => onWash(item, !item.inWash).then(() => setWashError(""), (error) => setWashError(error.message))}>{item.inWash ? "Mark as clean" : "Put in the wash"}</button>
           </div>
-          {item.onlineImage && <PhotoSource item={item} onPhoto={onPhoto} onError={setWashError} />}
+          {item.placeholderImage && <PhotoSource item={item} onPhoto={onPhoto} onError={setWashError} />}
           {washError && <p role="alert" className="wear-error">{washError}</p>}
         </section>
         <ItemEditor

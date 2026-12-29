@@ -3,9 +3,9 @@ import path from "node:path";
 import { outfitBoard } from "./imaging.mjs";
 import { atomicJson, LIBRARY_URL, loadLibrary, loadOutfits, localPath, OUTFIT_URL, stableUuid } from "./library.mjs";
 
-/** The user's own photo and the online one. Pieces from before this feature only have their own. */
+/** The user's own photo and the stand-in. Pieces from before this feature only have their own. */
 export function photosOf(item) {
-  return { own: item.ownImage ?? (item.onlineImage ? null : item.image), online: item.onlineImage ?? null };
+  return { own: item.ownImage ?? (item.placeholderImage ? null : item.image), placeholder: item.placeholderImage ?? null };
 }
 
 /** Redraw the boards of saved outfits that contain a piece whose picture changed. */
@@ -35,19 +35,18 @@ const find = (library, id) => {
 };
 
 /** Give a piece a new picture. Its details, wears and outfits stay, and so does its other picture. */
-export async function replacePhoto(config, id, bytes, { source = null } = {}) {
+export async function replacePhoto(config, id, bytes, { placeholder: standIn = false } = {}) {
   const library = await loadLibrary(config);
   const item = find(library, id);
-  const { own, online } = photosOf(item);
-  const kind = source ? "online" : "own";
+  const { own, placeholder } = photosOf(item);
+  const kind = standIn ? "placeholder" : "own";
   const name = `${id}-${kind}-${stableUuid(bytes).slice(0, 8)}.png`;
   await mkdir(config.importedDir, { recursive: true });
   await writeFile(path.join(config.importedDir, name), bytes);
   const url = `${LIBRARY_URL}/${name}`;
-  const previous = kind === "online" ? online : own;
+  const previous = kind === "placeholder" ? placeholder : own;
   item.ownImage = kind === "own" ? url : own;
-  item.onlineImage = kind === "online" ? url : online;
-  if (source) item.onlineSource = source;
+  item.placeholderImage = kind === "placeholder" ? url : placeholder;
   const boards = await show(config, library, item, url);
   if (previous && previous !== url) await rm(localPath(config, previous), { force: true });
   return { item, boards };
@@ -55,14 +54,14 @@ export async function replacePhoto(config, id, bytes, { source = null } = {}) {
 
 /** Switch between the two pictures a piece already has. */
 export async function usePhoto(config, id, kind) {
-  if (!["own", "online"].includes(kind)) throw new Error('Choose "own" or "online"');
+  if (!["own", "placeholder"].includes(kind)) throw new Error('Choose "own" or "placeholder"');
   const library = await loadLibrary(config);
   const item = find(library, id);
   const image = photosOf(item)[kind];
-  if (!image) throw new Error(kind === "own" ? "There is no photo of your own for this piece" : "There is no online photo for this piece");
-  const { own, online } = photosOf(item);
+  if (!image) throw new Error(kind === "own" ? "There is no photo of your own for this piece" : "There is no placeholder for this piece");
+  const { own, placeholder } = photosOf(item);
   item.ownImage = own;
-  item.onlineImage = online;
+  item.placeholderImage = placeholder;
   return { item, boards: await show(config, library, item, image) };
 }
 

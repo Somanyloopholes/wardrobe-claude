@@ -163,7 +163,6 @@ button { font: inherit; }
 .wear-panel > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .wear-panel .photo-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
 .wear-panel .photo-source p { margin: 0; }
-.photo-source a { color: var(--accent); }
 .wear-error { color: var(--accent); font-size: 13px; }
 .outfit-copy .outfit-wash { color: var(--accent); }
 
