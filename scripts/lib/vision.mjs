@@ -13,7 +13,7 @@ Return one record per physical item. A pair of shoes is one item. All coordinate
 
 const integer = { type: "integer" };
 const point = { type: "object", additionalProperties: false, properties: { x: integer, y: integer }, required: ["x", "y"] };
-// Only keywords both providers accept. Ranges are enforced in code, not here.
+// Ranges are enforced in code, not in the schema.
 const VISION_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -54,7 +54,7 @@ function parseItems(text, label) {
   return parsed.items.slice(0, 20);
 }
 
-/** Find clothing in one photo for the web importer. Claude is used when both keys are set. */
+/** Find clothing in one photo for the web importer. Uses the user's own Anthropic key. */
 export async function detectClothing(config, png) {
   const image = (await sharp(png).resize(1568, 1568, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 88 }).toBuffer()).toString("base64");
   if (config.anthropicKey) {
@@ -75,37 +75,5 @@ export async function detectClothing(config, png) {
     if (result.stop_reason === "refusal") throw new Error("Claude declined to describe this photo.");
     return parseItems(result.content?.filter((block) => block.type === "text").at(-1)?.text, "Claude");
   }
-  if (config.openaiKey) {
-    const result = await request("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${config.openaiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: config.openaiVisionModel,
-        input: [{ role: "user", content: [{ type: "input_text", text: VISION_PROMPT }, { type: "input_image", image_url: `data:image/jpeg;base64,${image}` }] }],
-        text: { format: { type: "json_schema", name: "wardrobe_items", strict: true, schema: VISION_SCHEMA } },
-      }),
-    }, "OpenAI");
-    const text = result.output_text || result.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text;
-    return parseItems(text, "OpenAI");
-  }
   throw new Error("No API key is configured for photo detection");
-}
-
-/** The only image generation in the app. Always the official endpoint, always with the user's own key. */
-export async function editImage(config, { prompt, images, size }) {
-  if (!config.openaiKey) throw new Error("Generated photos need OPENAI_API_KEY. Claude can't create images itself.");
-  const form = new FormData();
-  form.set("model", config.openaiImageModel);
-  form.set("prompt", prompt);
-  form.set("size", size);
-  form.set("quality", config.openaiImageQuality);
-  form.set("output_format", "png");
-  for (const [index, image] of images.entries()) {
-    const png = await sharp(image).rotate().toColorspace("srgb").png().toBuffer();
-    form.append("image[]", new Blob([png], { type: "image/png" }), `image-${index + 1}.png`);
-  }
-  const result = await request("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${config.openaiKey}` }, body: form }, "OpenAI");
-  const encoded = result.data?.[0]?.b64_json;
-  if (!encoded) throw new Error("OpenAI returned no image");
-  return Buffer.from(encoded, "base64");
 }

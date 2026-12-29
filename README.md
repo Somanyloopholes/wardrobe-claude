@@ -1,8 +1,8 @@
 # Wardrobe for Claude
 
-> **A Claude fork of [tandpfun/wardrobe](https://github.com/tandpfun/wardrobe).** The original uses Codex and OpenAI. This version uses Claude, makes cutouts on your computer, and needs no API key for its core features.
+> **A Claude fork of [tandpfun/wardrobe](https://github.com/tandpfun/wardrobe).** The original uses Codex and OpenAI. This version uses Claude, makes cutouts on your computer, and needs no API key.
 
-Give Claude photos of your clothes. It finds each piece, cuts it out, and builds a visual wardrobe on your own computer. Then ask what to wear, and it makes outfits only from what you own.
+Give Claude photos of your clothes. It finds each piece, cuts it out, and builds a visual wardrobe on your own computer. Then ask what to wear, what to pack, or whether to buy something, and it answers from the clothes you own.
 
 ![Wardrobe gallery](docs/screenshots/gallery.png)
 
@@ -20,7 +20,11 @@ Then try:
 
 ```text
 Import the clothes in ~/Pictures/closet
-What should I wear to a smart casual dinner? It's 25°F out.
+What should I wear to a smart casual dinner tonight?
+I wore the first one. Put the shirt in the wash.
+Pack for three days in Denver, January 10 to 12
+Should I buy this? ~/Downloads/jacket.png
+What haven't I worn in two months?
 Open my wardrobe
 ```
 
@@ -31,10 +35,19 @@ The first import installs the app's dependencies (about 500 MB) and downloads th
 | Skill | What you get |
 | --- | --- |
 | `import-clothes` | Each garment found, cut out, named, tagged and checked by Claude |
-| `generate-outfits` | Outfits for an occasion, a week or a trip, each with a board of your real pieces |
+| `generate-outfits` | Outfits for the weather and occasion, without recent repeats or anything in the wash, each with a board of your real pieces |
+| `track-wear` | A wear log, laundry status, unworn pieces and cost per wear |
+| `pack-trip` | A packing list and daily looks from the trip's forecast, with a checklist |
+| `check-purchase` | A buy, skip or only-if verdict, with the new piece shown in outfits you could really wear |
 | `open-wardrobe` | A local gallery to browse, edit and drop new photos into |
 
+![Packing list](docs/screenshots/trips.png)
+
 It reads JPEG, PNG, WebP, HEIC, TIFF and AVIF. Clothes can be laid flat, on a hanger, or worn.
+
+### Test it with 7 pieces first
+
+Photograph three tops or jackets, two bottoms and two pairs of shoes. Skip socks, underwear and sleepwear. If the cutouts look right and you'd wear the outfits, do the rest.
 
 ### For the best cutouts
 
@@ -42,23 +55,17 @@ It reads JPEG, PNG, WebP, HEIC, TIFF and AVIF. Clothes can be laid flat, on a ha
 - Keep the whole piece in the frame.
 - Photos of clothes being worn work, but anything hidden by an arm or another layer will be missing.
 
-## Optional: photos of you wearing your clothes
+## Photos of you wearing your clothes
 
-Claude can't create images, so this part uses OpenAI's image model with your own API key. Put both of these in your data folder, `~/Wardrobe`:
-
-1. A `.env` file containing `OPENAI_API_KEY=...`
-2. A clear photo of yourself, saved as `model-reference.png`
-
-Then ask Claude for a photo of an outfit. These photos are an approximation and don't show how something really fits. Only use a photo of yourself.
-
-Without a key, Claude can give you a ready prompt to run in another image tool, and then attach the result.
+This app doesn't generate images. If you want one, ask Claude for a photo prompt for an outfit. You can use it in an image tool such as the Gemini app, which has a free plan with daily limits, and Claude can attach the result.
 
 ## Privacy and cost
 
 - Your photos, cutouts and wardrobe are stored in `~/Wardrobe`. The gallery is only reachable from your own computer.
 - Cutouts are made on your computer.
 - Claude has to look at your photos to catalog them, so they are sent to Anthropic as part of your Claude session and count toward your plan.
-- If you add an API key, photos you drop into the gallery go to that provider and are billed to the key. Generated photos send your reference photo and garment images to OpenAI.
+- For weather, your city or its coordinates go to [Open-Meteo](https://open-meteo.com), which is free for non-commercial use.
+- An Anthropic API key is optional. With one, the gallery can catalog dropped photos by itself, billed to that key.
 
 See [`.env.example`](.env.example) for every setting.
 
@@ -74,8 +81,8 @@ claude --plugin-dir .
 
 ## Credits
 
-This is a fork of [tandpfun/wardrobe](https://github.com/tandpfun/wardrobe), which created the gallery, the import flow and the original Codex skills. This version adds Claude skills, local cutouts, outfit boards, HEIC support and an outfits view. It isn't affiliated with Anthropic or OpenAI.
+This is a fork of [tandpfun/wardrobe](https://github.com/tandpfun/wardrobe), which created the gallery, the import flow and the original Codex skills. This version adds the Claude skills, local cutouts, outfit boards, HEIC support, the wear log, laundry status, weather, packing lists and purchase checks, and removes image generation. It isn't affiliated with Anthropic or OpenAI.
 
-Cutouts use [Segment Anything](https://github.com/facebookresearch/segment-anything) and [IS-Net](https://github.com/xuebinqin/DIS), both Apache 2.0, in the ONNX format published by [rembg](https://github.com/danielgatis/rembg). They are downloaded on first use and checked against a fixed checksum. The clothes in the screenshots come from the [clothing dataset](https://github.com/alexeygrigorev/clothing-dataset-small), which is free for any use.
+Cutouts use [Segment Anything](https://github.com/facebookresearch/segment-anything) and [IS-Net](https://github.com/xuebinqin/DIS), both Apache 2.0, in the ONNX format published by [rembg](https://github.com/danielgatis/rembg). Weather data is from [Open-Meteo](https://open-meteo.com), CC BY 4.0. The models are downloaded on first use and checked against a fixed checksum. The clothes in the screenshots come from the [clothing dataset](https://github.com/alexeygrigorev/clothing-dataset-small), which is free for any use.
 
 [MIT](LICENSE)

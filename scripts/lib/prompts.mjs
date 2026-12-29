@@ -1,3 +1,4 @@
+// Prompts for making a photo by hand in a separate image tool. This app never generates images.
 /** Photo of the wardrobe owner wearing one piece. Image 1: the person. Image 2: the garment. */
 export function modeledPrompt(garment, note = "") {
   return `Create a professional horizontal 3:2 editorial fashion photograph of the person in Image 1 wearing the exact clothing item from Image 2 (${garment.name}).

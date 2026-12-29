@@ -60,7 +60,24 @@ export function validateDetails(value, label = "item") {
   if (typeof value.color !== "string" || !HEX.test(value.color)) throw new Error(`${label}: color must look like #1a2b3c`);
   const secondary = value.secondaryColor || null;
   if (secondary !== null && (typeof secondary !== "string" || !HEX.test(secondary))) throw new Error(`${label}: secondaryColor must be null or look like #1a2b3c`);
-  return { name, part: value.part, color: value.color.toLowerCase(), secondaryColor: secondary?.toLowerCase() || null, tags: cleanTags(value.tags) };
+  const price = value.price === undefined || value.price === null || value.price === "" ? null : Number(value.price);
+  if (price !== null && (!Number.isFinite(price) || price < 0 || price > 1e6)) throw new Error(`${label}: price must be a positive number`);
+  return { name, part: value.part, color: value.color.toLowerCase(), secondaryColor: secondary?.toLowerCase() || null, tags: cleanTags(value.tags), price, inWash: value.inWash === true };
+}
+
+/** Today on this computer's clock, as YYYY-MM-DD. */
+export function today(now = new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+export function isDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+export function daysBetween(from, to) {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 }
 
 export async function loadLibrary(config) {

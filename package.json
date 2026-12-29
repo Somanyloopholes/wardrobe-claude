@@ -1,6 +1,6 @@
 {
   "name": "wardrobe",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Turn photos of your clothes into a visual wardrobe with Claude. Runs on your computer. A Claude fork of tandpfun/wardrobe.",
   "license": "MIT",

@@ -32,25 +32,21 @@ export function loadConfig() {
   const dataDir = path.resolve(APP_ROOT, expandHome(process.env.WARDROBE_DATA_DIR || appEnv.WARDROBE_DATA_DIR || path.join(os.homedir(), "Wardrobe")));
   const dataEnv = parseEnv(path.join(dataDir, ".env"));
   const setting = (name, fallback = "") => process.env[name] || dataEnv[name] || appEnv[name] || fallback;
-  const reference = expandHome(setting("WARDROBE_MODEL_REFERENCE", "model-reference.png"));
   return {
     setting,
     dataDir,
     envFile: path.join(dataDir, ".env"),
     libraryFile: path.join(dataDir, "library.json"),
     outfitsFile: path.join(dataDir, "outfits.json"),
+    wearsFile: path.join(dataDir, "wear-log.json"),
+    tripsFile: path.join(dataDir, "trips.json"),
+    placeFile: path.join(dataDir, "place.json"),
     importedDir: path.join(dataDir, "imported"),
     outfitImageDir: path.join(dataDir, "outfit-images"),
     inboxDir: path.join(dataDir, "inbox"),
     jobsDir: path.join(dataDir, "jobs"),
     modelsDir: path.resolve(expandHome(setting("WARDROBE_MODELS_DIR", path.join(os.homedir(), ".cache", "wardrobe", "models")))),
-    referenceFile: path.resolve(dataDir, reference),
     anthropicKey: setting("ANTHROPIC_API_KEY"),
     anthropicModel: setting("ANTHROPIC_VISION_MODEL", "claude-sonnet-5-6"),
-    openaiKey: setting("OPENAI_API_KEY"),
-    openaiVisionModel: setting("OPENAI_VISION_MODEL", "gpt-5.4-mini"),
-    openaiImageModel: setting("OPENAI_IMAGE_MODEL", "gpt-image-2"),
-    openaiImageQuality: setting("OPENAI_IMAGE_QUALITY", "medium"),
-    cutouts: setting("WARDROBE_CUTOUTS", "local") === "openai" ? "openai" : "local",
   };
 }

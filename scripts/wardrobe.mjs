@@ -6,7 +6,9 @@ import { mkdir, mkdtemp, readFile, readdir, rename, stat, writeFile } from "node
 import os from "node:os";
 import path from "node:path";
 import { APP_ROOT, loadConfig } from "./lib/config.mjs";
+import * as history from "./lib/history.mjs";
 import * as store from "./lib/library.mjs";
+import { findPlace, forecast, savePlace, savedPlace } from "./lib/weather.mjs";
 
 const HELP = `wardrobe <command>
 
@@ -14,20 +16,33 @@ const HELP = `wardrobe <command>
   prep <folder|photo...> | --inbox       Ready photos for cataloging; prints the work folder
   cut --work DIR [--only a,b]            Cut out manifest items marked "cut"
   import --work DIR [--dry-run]          Save accepted items to the wardrobe
-  list [--sheets DIR]                    Every piece, with file paths
-  edit <id> --json '{"name":"..."}'      Fix a piece's details
+  list [--sheets DIR] [--available]      Every piece, with wears, wash status and file paths
+  edit <id> --json '{"name":"..."}'      Fix a piece's details or price
   outfits --file FILE [--replace]        Check outfits, build boards, save them
-  prompt --garment ID | --outfit ID      Prompt and reference files for a generated photo
-  photo --garment ID | --outfit ID --out FILE [--note TEXT]
-                                         Generate one photo (needs OPENAI_API_KEY)
+
+  wear <id...> | --outfit ID [--date D] [--note TEXT] [--wash]
+                                         Log what was worn; --wash also puts it in the wash
+  unwear --entry ID                      Remove a wear entry
+  wash <id...>                           Mark pieces as in the wash
+  clean <id...> | --all                  Mark pieces as clean again
+  stats [--days 60]                      Unworn pieces, most worn, cost per wear, last 14 days
+
+  weather [--place "Chicago, IL"] [--start D] [--end D] [--save]
+                                         Forecast; --save remembers the place as home
+  trip --file FILE | --list | --remove ID
+                                         Save, list or remove a packing list
+  buy --work DIR --slug SLUG [--file FILE]
+                                         Compare a possible purchase with the wardrobe
+
+  prompt --garment ID | --outfit ID      Prompt and files for a photo made in another tool
   attach --garment ID | --outfit ID --photo FILE
-                                         Attach an approved photo`;
+                                         Attach a photo made in another tool`;
 
 const config = loadConfig();
 const log = (message) => process.stderr.write(`${message}\n`);
 const print = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
-const FLAGS = new Set(["inbox", "dry-run", "replace", "help"]);
-const VALUES = new Set(["work", "only", "sheets", "json", "file", "garment", "outfit", "out", "note", "photo"]);
+const FLAGS = new Set(["inbox", "dry-run", "replace", "help", "available", "wash", "all", "save", "list"]);
+const VALUES = new Set(["work", "only", "sheets", "json", "file", "garment", "outfit", "note", "photo", "date", "entry", "days", "place", "start", "end", "remove", "slug"]);
 
 function parse(argv) {
   const options = { _: [] };
@@ -70,12 +85,10 @@ async function status() {
     counts,
     outfits: outfits.length,
     inboxPhotos: inbox.filter((entry) => entry.isFile() && !entry.name.startsWith(".")).length,
-    generatedPhotos: {
-      available: Boolean(config.openaiKey) && await isFile(config.referenceFile),
-      openaiKeySet: Boolean(config.openaiKey),
-      referencePhoto: config.referenceFile,
-      referencePhotoFound: await isFile(config.referenceFile),
-    },
+    inTheWash: library.filter((item) => item.inWash).length,
+    wearsLogged: (await history.loadWears(config)).entries.length,
+    trips: (await history.loadTrips(config)).trips.length,
+    homePlace: (await savedPlace(config))?.name || null,
   });
 }
 
@@ -213,9 +226,10 @@ async function importItems(options) {
   let added = 0;
   for (const { details, uuid, id } of prepared) {
     const url = `${store.LIBRARY_URL}/${id}-garment.png`;
-    const record = { id, ...details, palette: [details.color, details.secondaryColor].filter(Boolean), image: url, thumbnail: url, importJobId: uuid };
+    const { inWash, price, ...described } = details;
+    const record = { id, ...described, ...(price === null ? {} : { price }), palette: [details.color, details.secondaryColor].filter(Boolean), image: url, thumbnail: url, importJobId: uuid };
     const at = library.findIndex((entry) => entry.id === id);
-    if (at === -1) { library.push({ ...record, modeledImage: null }); added += 1; } else library[at] = { ...library[at], ...record };
+    if (at === -1) { library.push({ price: null, ...record, modeledImage: null, inWash: false, addedAt: store.today() }); added += 1; } else library[at] = { ...library[at], ...record };
   }
   let inboxCleared = 0;
   if (!options["dry-run"]) {
@@ -237,8 +251,8 @@ async function importItems(options) {
 }
 
 async function list(options) {
-  const library = await store.loadLibrary(config);
-  const items = library.map((item) => ({ id: item.id, name: item.name, part: item.part, color: item.color, secondaryColor: item.secondaryColor || null, tags: item.tags || [], file: store.localPath(config, item.image), hasPhoto: Boolean(item.modeledImage) }));
+  const library = history.withHistory(await store.loadLibrary(config), await history.loadWears(config));
+  const items = library.filter((item) => !options.available || !item.inWash).map((item) => ({ id: item.id, name: item.name, part: item.part, color: item.color, secondaryColor: item.secondaryColor || null, tags: item.tags || [], price: item.price, inWash: item.inWash, wears: item.wears, lastWorn: item.lastWorn, idleDays: item.idleDays, file: store.localPath(config, item.image) }));
   const sheets = [];
   if (options.sheets) {
     const { contactSheet } = await import("./lib/imaging.mjs");
@@ -272,6 +286,7 @@ async function outfits(options) {
   const incoming = await store.readJson(path.resolve(need(options, "file")), null);
   if (!incoming || !Array.isArray(incoming.outfits) || !incoming.outfits.length) throw new Error("The file must contain an outfits array");
   const library = await store.loadLibrary(config);
+  const log = await history.loadWears(config);
   const saved = (await store.loadOutfits(config)).outfits;
   const kept = options.replace ? [] : saved.filter((outfit) => !incoming.outfits.some((next) => next.id === outfit.id));
   const seen = new Map(kept.map((outfit) => [store.outfitKey(outfit.garmentIds), outfit.id]));
@@ -304,36 +319,145 @@ async function outfits(options) {
     });
   }
   await store.atomicJson(config.outfitsFile, { version: 1, outfits: [...kept, ...records] });
-  print({ saved: records.length, total: kept.length + records.length, file: config.outfitsFile, boards: records.map((record) => ({ id: record.id, name: record.name, file: store.localPath(config, record.board) })) });
+  print({ saved: records.length, total: kept.length + records.length, file: config.outfitsFile, boards: records.map((record, index) => ({ id: record.id, name: record.name, file: store.localPath(config, record.board), warnings: history.outfitWarnings(checked[index].garments, log) })) });
 }
 
-/** The prompt and reference images for a generated photo of a piece or an outfit. */
-async function photoPlan(options) {
+async function wear(options) {
+  if (!options._.length && !options.outfit) throw new Error("Name the pieces worn, or use --outfit");
+  const entry = await history.addWear(config, { garmentIds: options._, outfitId: options.outfit || null, date: options.date || store.today(), note: options.note, wash: options.wash });
+  const library = await store.loadLibrary(config);
+  print({ ...entry, names: entry.garmentIds.map((id) => library.find((item) => item.id === id)?.name) });
+}
+
+async function setWash(ids, inWash) {
+  const library = await store.loadLibrary(config);
+  for (const id of ids) if (!library.some((item) => item.id === id)) throw new Error(`${id} is not in the wardrobe`);
+  const changed = library.filter((item) => ids.includes(item.id));
+  for (const item of changed) item.inWash = inWash;
+  await store.atomicJson(config.libraryFile, library);
+  print({ [inWash ? "inTheWash" : "clean"]: changed.map((item) => item.name) });
+}
+
+async function wash(options) {
+  if (!options._.length) throw new Error("Name the pieces to put in the wash");
+  await setWash(options._, true);
+}
+
+async function clean(options) {
+  if (!options.all && !options._.length) throw new Error("Name the pieces, or use --all");
+  await setWash(options.all ? (await store.loadLibrary(config)).filter((item) => item.inWash).map((item) => item.id) : options._, false);
+}
+
+async function stats(options) {
+  const days = Number(options.days || 60);
+  if (!Number.isInteger(days) || days < 1) throw new Error("--days must be a whole number above zero");
+  print(history.wardrobeStats(await store.loadLibrary(config), await history.loadWears(config), { days }));
+}
+
+async function weather(options) {
+  const place = options.place ? await findPlace(options.place) : await savedPlace(config);
+  if (!place) throw new Error('No home place is saved. Use --place "City, State or Country"');
+  const start = options.start || store.today();
+  const result = await forecast(place, { start, end: options.end || start });
+  if (options.save) await savePlace(config, place);
+  print(result);
+}
+
+/** Packing list from the outfits planned for a trip. */
+async function trip(options) {
+  const collection = await history.loadTrips(config);
+  if (options.list) return print({ trips: collection.trips });
+  if (options.remove) {
+    const trips = collection.trips.filter((entry) => entry.id !== options.remove);
+    if (trips.length === collection.trips.length) throw new Error(`${options.remove} is not a saved trip`);
+    await store.atomicJson(config.tripsFile, { ...collection, trips });
+    return print({ removed: options.remove });
+  }
+  const { contactSheet } = await import("./lib/imaging.mjs");
+  const plan = await store.readJson(path.resolve(need(options, "file")), null);
+  if (!plan || typeof plan !== "object") throw new Error("The trip file is missing or empty");
+  if (!store.SLUG.test(plan.id || "")) throw new Error(`Invalid trip id: ${plan.id}`);
+  if (typeof plan.name !== "string" || !plan.name.trim()) throw new Error("The trip needs a name");
+  if (!store.isDate(plan.start) || !store.isDate(plan.end) || store.daysBetween(plan.start, plan.end) < 0) throw new Error("start and end must look like 2026-01-31, in order");
+  if (!Array.isArray(plan.looks) || !plan.looks.length) throw new Error("The trip needs a looks array");
+  const library = await store.loadLibrary(config);
+  const looks = plan.looks.map((look, index) => {
+    if (look.date && (!store.isDate(look.date) || store.daysBetween(plan.start, look.date) < 0 || store.daysBetween(look.date, plan.end) < 0)) throw new Error(`Look ${index + 1}: date is outside the trip`);
+    store.validateOutfit({ id: `look-${index + 1}`, name: look.name, garmentIds: look.garmentIds }, library);
+    return { date: look.date || null, name: look.name.trim().slice(0, 120), garmentIds: look.garmentIds };
+  });
+  const order = Object.keys(store.PARTS);
+  const pieces = library.filter((item) => looks.some((look) => look.garmentIds.includes(item.id))).sort((a, b) => order.indexOf(a.part) - order.indexOf(b.part));
+  const before = collection.trips.find((entry) => entry.id === plan.id);
+  const extras = (Array.isArray(plan.extras) ? plan.extras : []).filter((extra) => typeof extra === "string" && extra.trim()).map((extra) => extra.trim().slice(0, 120)).slice(0, 40);
+  const garmentIds = pieces.map((item) => item.id);
+  const stillPacked = (before?.packed || []).filter((key) => garmentIds.includes(key) || (key.startsWith("extra-") && before.extras[Number(key.slice(6))] === extras[Number(key.slice(6))]));
+  const record = { id: plan.id, name: plan.name.trim().slice(0, 120), place: String(plan.place || "").slice(0, 120), start: plan.start, end: plan.end, weather: String(plan.weather || "").slice(0, 300), looks, garmentIds, extras, packed: stillPacked };
+  await store.atomicJson(config.tripsFile, { version: 1, trips: [...collection.trips.filter((entry) => entry.id !== record.id), record] });
+  await mkdir(config.outfitImageDir, { recursive: true });
+  const sheet = path.join(config.outfitImageDir, `trip-${record.id}.jpg`);
+  await writeFile(sheet, await contactSheet(pieces.map((item) => ({ image: store.localPath(config, item.image), label: item.name })), { background: "#f4f0e8" }));
+  return print({
+    saved: record.id,
+    sheet,
+    pack: pieces.map((item) => ({ name: item.name, part: item.part, usedInLooks: looks.filter((look) => look.garmentIds.includes(item.id)).length })),
+    extras,
+    washFirst: pieces.filter((item) => item.inWash).map((item) => item.name),
+  });
+}
+
+/** Facts for a buying decision: what is similar, and which real outfits it makes. */
+async function buy(options) {
+  const { outfitBoard } = await import("./lib/imaging.mjs");
+  const work = path.resolve(need(options, "work"));
+  const item = (await readManifest(work)).items.find((entry) => entry.slug === need(options, "slug"));
+  if (!item) throw new Error(`${options.slug} is not in this work folder`);
+  const details = store.validateDetails(item, item.slug);
+  const image = path.join(work, "items", `${item.slug}.png`);
+  if (!await isFile(image)) throw new Error(`${item.slug}: no cutout yet; run cut first`);
+  const library = await store.loadLibrary(config);
+  const candidate = { id: "candidate", ...details };
+  const result = {
+    candidate: { name: details.name, part: details.part, color: details.color, price: details.price },
+    ownedInCategory: library.filter((entry) => entry.part === details.part).length,
+    closest: history.similarPieces(candidate, library).slice(0, 5).map((entry) => ({ ...entry, file: store.localPath(config, library.find((owned) => owned.id === entry.id).image) })),
+    boards: [],
+  };
+  if (options.file) {
+    const { outfits: looks } = await store.readJson(path.resolve(options.file), {}) || {};
+    if (!Array.isArray(looks) || !looks.length) throw new Error("The file must contain an outfits array");
+    const folder = path.join(work, "boards");
+    await mkdir(folder, { recursive: true });
+    const seen = new Set();
+    for (const look of looks) {
+      const garments = store.validateOutfit(look, [...library, candidate]);
+      if (!look.garmentIds.includes("candidate")) throw new Error(`${look.id}: must include "candidate"`);
+      const key = store.outfitKey(look.garmentIds);
+      if (seen.has(key)) throw new Error(`${look.id} repeats another combination`);
+      seen.add(key);
+      const file = path.join(folder, `${look.id}.png`);
+      await writeFile(file, await outfitBoard(garments.map((garment) => ({ part: garment.part, file: garment.id === "candidate" ? image : store.localPath(config, garment.image) }))));
+      result.boards.push({ id: look.id, name: look.name, file });
+    }
+  }
+  print(result);
+}
+
+/** A prompt and the images to go with it, for a photo the user makes in another tool. */
+async function prompt(options) {
   const { modeledPrompt, outfitPrompt } = await import("./lib/prompts.mjs");
   if (Boolean(options.garment) === Boolean(options.outfit)) throw new Error("Give either --garment or --outfit");
   const library = await store.loadLibrary(config);
+  const first = "Image 1: a clear, full-length photo of the user, which they add themselves";
   if (options.garment) {
     const garment = library.find((item) => item.id === options.garment);
     if (!garment) throw new Error(`${options.garment} is not in the wardrobe`);
-    return { prompt: modeledPrompt(garment, options.note), references: [config.referenceFile, store.localPath(config, garment.image)], size: "1536x1024" };
+    return print({ prompt: modeledPrompt(garment, options.note), images: [first, `Image 2: ${store.localPath(config, garment.image)}`] });
   }
   const outfit = (await store.loadOutfits(config)).outfits.find((entry) => entry.id === options.outfit);
   if (!outfit) throw new Error(`${options.outfit} is not a saved outfit`);
   const garments = store.validateOutfit(outfit, library);
-  return { prompt: outfitPrompt(outfit, garments, options.note), references: [config.referenceFile, ...garments.map((garment) => store.localPath(config, garment.image))], size: "1024x1024" };
-}
-
-async function photo(options) {
-  const out = path.resolve(need(options, "out"));
-  const plan = await photoPlan(options);
-  if (!config.openaiKey) throw new Error(`Generated photos need OPENAI_API_KEY in ${config.envFile}. Claude can't create images itself.`);
-  for (const file of plan.references) if (!await isFile(file)) throw new Error(`Missing reference image: ${file}`);
-  const { editImage } = await import("./lib/providers.mjs");
-  log("Generating one photo with OpenAI (billed to your key)");
-  const bytes = await editImage(config, plan);
-  await mkdir(path.dirname(out), { recursive: true });
-  await writeFile(out, bytes);
-  print({ photo: out, attached: false });
+  return print({ prompt: outfitPrompt(outfit, garments, options.note), images: [first, ...garments.map((garment, index) => `Image ${index + 2}: ${store.localPath(config, garment.image)}`)] });
 }
 
 async function attach(options) {
@@ -348,7 +472,7 @@ async function attach(options) {
     await writeFile(path.join(config.importedDir, name), bytes);
     item.modeledImage = `${store.LIBRARY_URL}/${name}`;
     await store.atomicJson(config.libraryFile, library);
-    return print({ attached: item.id, file: path.join(config.importedDir, name) });
+    return print({ attached: item.id });
   }
   const collection = await store.loadOutfits(config);
   const outfit = collection.outfits.find((entry) => entry.id === options.outfit);
@@ -357,10 +481,16 @@ async function attach(options) {
   await writeFile(path.join(config.outfitImageDir, name), bytes);
   outfit.image = `${store.OUTFIT_URL}/${name}`;
   await store.atomicJson(config.outfitsFile, collection);
-  return print({ attached: outfit.id, file: path.join(config.outfitImageDir, name) });
+  return print({ attached: outfit.id });
 }
 
-const commands = { status, prep, cut, import: importItems, list, edit, outfits, prompt: async (options) => print(await photoPlan(options)), photo, attach };
+const commands = {
+  status, prep, cut, import: importItems, list, edit, outfits, wear, wash, clean, stats, weather, trip, buy, prompt, attach,
+  unwear: async (options) => {
+    if (!await history.removeWear(config, need(options, "entry"))) throw new Error("No wear entry has that id");
+    print({ removed: options.entry });
+  },
+};
 
 try {
   const [name, ...rest] = process.argv.slice(2);

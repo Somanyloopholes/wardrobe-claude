@@ -1,6 +1,6 @@
 ---
 name: generate-outfits
-description: Create outfits from the clothes in the user's local wardrobe, with a visual board for each look. Use when the user asks what to wear, wants outfit ideas, combinations, a capsule, a packing list or a lookbook from clothes they already own, or asks which pieces they wear too little or are missing.
+description: Create outfits from the clothes in the user's local wardrobe, suited to the weather and occasion, with a visual board for each look. Use when the user asks what to wear today or on a date, wants outfit ideas, combinations, a week of outfits, a capsule or a lookbook from clothes they already own.
 license: MIT
 compatibility: Needs Node 22 or newer and a shell on the user's own computer.
 ---
@@ -13,15 +13,23 @@ Run every command as `node "${CLAUDE_SKILL_DIR}/../../scripts/wardrobe.mjs" <com
 
 ## 1. Know the brief
 
-Use what the user already said. If it is missing and matters, ask one short question covering occasion and weather. Default to three outfits for "what should I wear" and say so. For a lookbook or a week of outfits, use the number they give.
+Use what the user already said. If the occasion is missing and matters, ask one short question. Default to three outfits for "what should I wear" and say so. For a lookbook or a week of outfits, use the number they give.
+
+**Weather.** For anything they will wear on a real day, run `wardrobe weather`, with `--start` and `--end` for other days. It uses the saved home place. If none is saved, ask for their city once and run `wardrobe weather --place "City, State or Country" --save`. Check that the place it names is the right one. Skip this if the user gave the weather, is staying in, or wants a lookbook. If the lookup fails, search the web or ask, and never guess the temperature.
+
+Dress for `feelsLikeLow` and `feelsLikeHigh`, not only the high. Choose shoes for rain, snow or ice.
 
 ## 2. Look at the wardrobe
 
-`wardrobe list --sheets "<temporary folder>"`
+Run `wardrobe list --sheets "<temporary folder>"` and `wardrobe stats`.
 
 Read every sheet. Style from what you see, not only from names and colors. If the wardrobe is empty, offer the import-clothes skill.
 
-If it cannot support the number requested without near-duplicates, say what the useful maximum is and make that many.
+- Leave out pieces with `inWash: true` when the outfit is for today or tomorrow, unless the user says they will be ready.
+- `recent` in the stats holds the last 14 days. Do not repeat a whole outfit from it, and rotate shirts and other visible pieces. Jeans, plain shoes and coats can repeat.
+- When two pieces work equally well, pick the one with more `idleDays`.
+
+If the wardrobe cannot support the number requested without near-duplicates, say what the useful maximum is and make that many.
 
 ## 3. Choose
 
@@ -57,12 +65,12 @@ Write a JSON file in the temporary folder:
 
 `wardrobe outfits --file "<file>"` checks the pieces, builds a board for each outfit and adds them to the saved ones. It refuses unknown pieces and repeated combinations. Use `--replace` only when the user wants to clear all earlier outfits.
 
-Read each board before showing it. If a combination looks wrong together, change it.
+Read each board before showing it. If a combination looks wrong together, change it. Pass on anything in `warnings`, such as a piece in the wash.
 
 ## 5. Finish
 
-Give each outfit's name, its pieces and one line on why it works. Say that they are in the Outfits tab, and offer to open the gallery (the open-wardrobe skill).
+Give each outfit's name, its pieces and one line on why it works, with the weather it was chosen for. Say that they are in the Outfits tab, and offer to open the gallery (the open-wardrobe skill). Mention once that they can say "I wore the first one" to log it.
 
 ## Optional: a photo of the user wearing an outfit
 
-You cannot generate images. OpenAI's image model does this with the user's own key, and only when they ask. Read [the generated photo guide](../import-clothes/references/generated-photos.md) first.
+You cannot generate images. If the user asks, read [the photo guide](references/photos.md) first.

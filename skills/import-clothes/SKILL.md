@@ -1,6 +1,6 @@
 ---
 name: import-clothes
-description: Catalog clothes from photos into a local visual wardrobe. Finds each garment, cuts it out on a transparent background, names and tags it, and adds it to the gallery. Use when the user wants to add, import, scan, digitize or catalog their clothes, closet or wardrobe from photos or a folder, import their wardrobe inbox, or create a photo of themselves wearing a piece they own.
+description: Catalog clothes from photos into a local visual wardrobe. Finds each garment, cuts it out on a transparent background, names and tags it, and adds it to the gallery. Use when the user wants to add, import, scan, digitize or catalog their clothes, closet or wardrobe from photos or a folder, import their wardrobe inbox, or fix the details of a saved piece.
 license: MIT
 compatibility: Needs Node 22 or newer and a shell on the user's own computer.
 ---
@@ -19,7 +19,7 @@ Run `wardrobe status`.
 - If `cutoutModelsDownloaded` is false, say that the first cutout downloads about 110 MB of models, once.
 - If the user gave no photos and `inboxPhotos` is above zero, use the inbox. Otherwise ask for a folder or photos.
 
-If this is their first import, suggest starting with 5 to 10 photos so they can judge the result before doing the whole closet.
+If this is their first import, suggest starting with about 7 pieces, such as three tops, two bottoms and two pairs of shoes, so they can judge the cutouts and the outfits before doing the whole closet.
 
 ## 2. Prepare the photos
 
@@ -62,7 +62,7 @@ Write `<work>/manifest.json`:
 - `color`, `secondaryColor`: what you see, as hex. Use `null` when there is no distinct second color.
 - `tags`: a few visible details. Do not guess brand, fabric or size. Read a logo only if it is legible.
 
-Skip underwear and anything the user would not expect in a closet gallery unless they ask for it.
+Skip underwear, socks, sleepwear and anything the user would not expect in a closet gallery unless they ask for it.
 
 ## 4. Cut out and check
 
@@ -94,8 +94,4 @@ Importing the same cutout twice updates it rather than duplicating it. After a p
 
 Say how many pieces were added, name anything on hold and what photo would fix it, and offer to open the gallery (the open-wardrobe skill). Delete the work folder after a successful import, unless items are on hold.
 
-To correct a saved piece: `wardrobe edit <id> --json '{"name":"Navy Overshirt","part":"wholebody_up"}'`.
-
-## Optional: a photo of the user wearing a piece
-
-You cannot generate images. This step is done by OpenAI's image model with the user's own key, and only when they ask for it. Read [references/generated-photos.md](references/generated-photos.md) first.
+To correct a saved piece or add what it cost: `wardrobe edit <id> --json '{"name":"Navy Overshirt","part":"wholebody_up","price":60}'`.

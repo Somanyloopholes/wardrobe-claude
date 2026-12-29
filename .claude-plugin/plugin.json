@@ -1,8 +1,8 @@
 {
   "name": "wardrobe",
   "displayName": "Wardrobe",
-  "version": "1.0.0",
-  "description": "Turn photos of your clothes into a visual wardrobe on your own computer, then get outfits made only from what you own. A Claude fork of tandpfun/wardrobe.",
+  "version": "1.1.0",
+  "description": "Turn photos of your clothes into a visual wardrobe on your own computer. Get weather-aware outfits, track what you wear and wash, pack for trips and check purchases. A Claude fork of tandpfun/wardrobe.",
   "author": {
     "name": "Siddharth Geddam",
     "url": "https://siddharthgeddam.dev"
@@ -15,6 +15,8 @@
     "closet",
     "outfits",
     "fashion",
-    "clothing"
+    "clothing",
+    "packing",
+    "outfit-planner"
   ]
 }
