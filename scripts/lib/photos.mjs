@@ -5,7 +5,7 @@ import { drawPlaceholder, placeholderRecipe } from "./placeholders.mjs";
 import { atomicJson, LIBRARY_URL, loadLibrary, loadOutfits, localPath, OUTFIT_URL, stableUuid } from "./library.mjs";
 
 /** The user's own photo and the stand-in. Pieces from before this feature only have their own. */
-export function photosOf(item) {
+function photosOf(item) {
   return { own: item.ownImage ?? (item.placeholderImage ? null : item.image), placeholder: item.placeholderImage ?? null };
 }
 

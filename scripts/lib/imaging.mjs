@@ -74,7 +74,7 @@ export async function frameGarment(bytes, canvas = 1024, occupancy = 0.88) {
     .png().toBuffer();
 }
 
-export async function trimAlpha(bytes) {
+async function trimAlpha(bytes) {
   const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   let minX = info.width;
   let minY = info.height;

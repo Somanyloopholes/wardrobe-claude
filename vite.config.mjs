@@ -9,6 +9,5 @@ const host = "127.0.0.1";
 export default defineConfig({
   optimizeDeps: { include: ["react", "react-dom/client"] },
   server: { host, port: 5173, warmup: { clientFiles: ["./src/main.jsx"] } },
-  preview: { host, port: 4173 },
   plugins: [react(), responsiveImageApi(), wardrobeImportApi()],
 });

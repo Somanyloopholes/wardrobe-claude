@@ -1,6 +1,6 @@
 {
   "name": "wardrobe",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "Turn photos of your clothes into a visual wardrobe with Claude. Runs on your computer. A Claude fork of tandpfun/wardrobe.",
   "license": "MIT",
@@ -8,7 +8,6 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview",
     "check": "npm run build && npm test",
     "test": "node --test test/*.test.mjs",
     "wardrobe": "node scripts/wardrobe.mjs"

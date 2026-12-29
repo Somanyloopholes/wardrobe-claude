@@ -10,7 +10,7 @@ const RELEASE = "https://github.com/danielgatis/rembg/releases/download/v0.0.0";
 const SIZE = 1024;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
-export const MODELS = {
+const MODELS = {
   flat: { file: "isnet-general-use.onnx", bytes: 178648008, sha256: "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a" },
   encoder: { file: "vit_b-encoder-quant.onnx", bytes: 99827815, sha256: "cf99a3b79eea0ac4f7c9b06cdce5b2763ff41a3f631213c748d497cba233df6a" },
   decoder: { file: "vit_b-decoder-quant.onnx", bytes: 8742591, sha256: "40b02c2f694bb87b8360bb04ad8aaa84eab9673f4092b4911e0513890812b42e" },
@@ -28,7 +28,7 @@ export async function hasModel(name, dir) {
 }
 
 /** Download a model once, and refuse it unless its checksum matches. */
-export async function ensureModel(name, dir, log = () => {}) {
+async function ensureModel(name, dir, log = () => {}) {
   const model = MODELS[name];
   const target = path.join(dir, model.file);
   if (await hasModel(name, dir)) return target;

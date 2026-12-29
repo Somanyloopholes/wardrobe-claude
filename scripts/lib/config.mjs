@@ -46,7 +46,8 @@ export function loadConfig() {
     inboxDir: path.join(dataDir, "inbox"),
     jobsDir: path.join(dataDir, "jobs"),
     modelsDir: path.resolve(expandHome(setting("WARDROBE_MODELS_DIR", path.join(os.homedir(), ".cache", "wardrobe", "models")))),
-    anthropicKey: setting("ANTHROPIC_API_KEY"),
+    // Only a key the user put in their wardrobe folder. One set in the shell belongs to other tools.
+    anthropicKey: dataEnv.ANTHROPIC_API_KEY || "",
     anthropicModel: setting("ANTHROPIC_VISION_MODEL", "claude-sonnet-5-6"),
   };
 }

@@ -74,9 +74,18 @@ This app doesn't generate images. If you want one, ask Claude for a photo prompt
 - Cutouts are made on your computer.
 - Claude has to look at your photos to catalog them, so they are sent to Anthropic as part of your Claude session and count toward your plan.
 - For weather, your city or its coordinates go to [Open-Meteo](https://open-meteo.com), which is free for non-commercial use.
-- An Anthropic API key is optional. With one, the gallery can catalog dropped photos by itself, billed to that key.
+- An Anthropic API key is optional. Put one in `~/Wardrobe/.env` and the gallery can catalog dropped photos by itself, billed to that key. A key set in your shell is ignored.
+- There is no tracking, no account and no server of ours. See the [privacy policy](PRIVACY.md).
 
 See [`.env.example`](.env.example) for every setting.
+
+## Help
+
+- **"Dependencies are not installed":** ask Claude to run the install command from `wardrobe status`.
+- **A cutout is wrong:** tell Claude what is missing or left over, and it cuts the piece again. You can also use a placeholder.
+- **The gallery won't open:** ask Claude to open your wardrobe again. It stops when the session ends.
+
+For bugs, questions and security problems, [open an issue](https://github.com/Somanyloopholes/wardrobe-claude/issues). Leave out personal photos and keys.
 
 ## Develop
 

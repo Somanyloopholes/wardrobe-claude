@@ -7,6 +7,8 @@ compatibility: Needs Node 22 or newer and a shell on the user's own computer.
 
 # Open wardrobe
 
+This works only where you have a shell on the user's own computer, such as a local Claude Code session. In a regular chat or a cloud session, say so and point them to Claude Code. Do not install anything there, because the wardrobe would not be kept.
+
 1. Run `node "${CLAUDE_SKILL_DIR}/../../scripts/wardrobe.mjs" status`. If `dependenciesInstalled` is false, say so and run `installCommand`.
 2. Start the gallery as a background command: `npm run dev --prefix "${CLAUDE_SKILL_DIR}/../.."`
 3. Read its output for the address, usually http://127.0.0.1:5173. The port changes if that one is busy. Give the user the address, and say the gallery stops when this session ends.

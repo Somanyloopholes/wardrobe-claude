@@ -7,6 +7,8 @@ compatibility: Needs Node 22 or newer and a shell on the user's own computer.
 
 # Check a purchase
 
+This works only where you have a shell on the user's own computer, such as a local Claude Code session. In a regular chat or a cloud session, say so and point them to Claude Code. Do not install anything there, because the wardrobe would not be kept.
+
 Run every command as `node "${CLAUDE_SKILL_DIR}/../../scripts/wardrobe.mjs" <command>`, written below as `wardrobe <command>`. Each prints JSON.
 
 You need a photo or screenshot of the item saved as a file. If the user only has a link or a pasted image that you cannot open as a file, ask them to save it. If the wardrobe has fewer than about ten pieces, say that the answer will be limited.

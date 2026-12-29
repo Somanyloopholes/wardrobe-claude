@@ -51,7 +51,7 @@ export async function removeWear(config, id) {
 }
 
 /** Days worn and last worn date for one piece. Two outfits on one day are one wear. */
-export function summarize(id, log) {
+function summarize(id, log) {
   const dates = [...new Set(log.entries.filter((entry) => entry.garmentIds.includes(id)).map((entry) => entry.date))].sort();
   return { wears: dates.length, lastWorn: dates.at(-1) || null };
 }

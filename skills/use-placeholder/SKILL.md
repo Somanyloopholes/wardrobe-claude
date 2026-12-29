@@ -7,6 +7,8 @@ compatibility: Needs Node 22 or newer and a shell on the user's own computer.
 
 # Use a placeholder
 
+This works only where you have a shell on the user's own computer, such as a local Claude Code session. In a regular chat or a cloud session, say so and point them to Claude Code. Do not install anything there, because the wardrobe would not be kept.
+
 Run every command as `node "${CLAUDE_SKILL_DIR}/../../scripts/wardrobe.mjs" <command>`, written below as `wardrobe <command>`. Each prints JSON.
 
 A placeholder is a drawing that shows the type and color of a piece, and does not claim to be the real thing. It works everywhere a photo does: outfits, packing, laundry and wear tracking.
