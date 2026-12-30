@@ -1,7 +1,7 @@
 {
   "name": "loops-closet",
   "displayName": "Loops Closet",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Turn photos of your clothes into a visual wardrobe on your own computer. Get weather-aware outfits, track what you wear and wash, pack for trips and check purchases. A Claude fork of tandpfun/wardrobe.",
   "author": {
     "name": "Siddharth Geddam",

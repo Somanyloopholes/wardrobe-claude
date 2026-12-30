@@ -131,7 +131,6 @@ function GalleryItem({ item, selected, onOpen }) {
         src={item.thumbnail || item.image}
         alt=""
         sizes="(max-width: 520px) calc(50vw - 16px), (max-width: 860px) calc(33vw - 18px), 180px"
-        breakpoints={[120, 180, 240, 320, 480]}
       />
       {item.inWash && <span className="wash-badge" aria-hidden="true">In the wash</span>}
     </button>
@@ -560,7 +559,6 @@ function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash, o
         src={item.image}
         alt={`Selected ${type.toLowerCase()}`}
         sizes="(max-width: 520px) 40vw, 300px"
-        breakpoints={[160, 240, 320, 480, 640]}
         priority
         onLoad={handleImageLoad}
         onClick={handleImageClick}
@@ -584,8 +582,6 @@ function ItemViewer({ item, onClose, onSave, onDelete, onWear, onUndo, onWash, o
             src={item.modeledImage}
             alt={`${draft.name || type} worn by a model`}
             sizes="(max-width: 860px) 100vw, 520px"
-            breakpoints={[320, 480, 640, 800, 1040, 1280]}
-            quality={82}
             priority
           />
           <div className="viewer-heading modeled-heading">
