@@ -23,7 +23,9 @@ Dress for `feelsLikeLow` and `feelsLikeHigh`, not only the high. Choose shoes fo
 
 ## 2. Look at the wardrobe
 
-Run `wardrobe list --sheets "<temporary folder>"` and `wardrobe stats`.
+Run `wardrobe list --sheets "<temporary folder>"`, `wardrobe stats` and `wardrobe style`.
+
+`style` holds what the user has told you they like and dislike. Follow it over the general rules below. If it is empty and they have at least ten pieces, ask one question before the first outfits: how they like to dress, and anything they never want suggested. Save each answer as its own short note with `wardrobe style --add "..."`.
 
 Read every sheet. Style from what you see, not only from names and colors. A piece with `photo: "placeholder"` is a drawing, so rely on its type, color and tags, and don't comment on its fit or texture. If the wardrobe is empty, offer the import-clothes skill.
 
@@ -44,11 +46,19 @@ Each outfit has one top and one bottom, or one dress, plus an optional jacket, s
 - Layer only what would physically work.
 - Spread the wardrobe across outfits instead of leaning on the same easy pieces.
 
+Then judge like a stylist, not a matcher:
+
+- Name the look in your head first, such as "relaxed workwear" or "clean monochrome", and pick every piece to serve it. Drop any piece you cannot justify.
+- Keep dressiness level. Running shoes under tailored trousers need a reason.
+- Repeat a color once somewhere else in the outfit, such as shoes that pick up the jacket.
+- Check that the shoes suit the trouser shape, and that the jacket suits the top beneath it.
+- Make the options differ in mood and shape, not only in the color of the shirt.
+
 Be honest. If nothing in the wardrobe suits the occasion, say so and give the nearest option. Suggest buying something only when it would unlock several outfits, and name the pieces it would go with. You can judge color and shape from a photo, but not fit or fabric feel.
 
-## 4. Save
+## 4. Draft, reject, save
 
-Write a JSON file in the temporary folder:
+Draft about twice as many outfits as you will show. Write a JSON file in the temporary folder:
 
 ```json
 {
@@ -65,14 +75,16 @@ Write a JSON file in the temporary folder:
 }
 ```
 
-`wardrobe outfits --file "<file>"` checks the pieces, builds a board for each outfit and adds them to the saved ones. It refuses unknown pieces and repeated combinations. Use `--replace` only when the user wants to clear all earlier outfits.
+Run `wardrobe outfits --file "<file>" --draft "<temporary folder>"`. It builds the boards and saves nothing. Read every board and ask whether the user would really leave the house in it. Reject any that are only acceptable, that clash, or that look like another one. Replace rejects, or show fewer.
 
-Read each board before showing it. If a combination looks wrong together, change it. Pass on anything in `warnings`, such as a piece in the wash.
+Put only the winners in the file, then run `wardrobe outfits --file "<file>"`. It checks the pieces, builds a board for each outfit and adds them to the saved ones. It refuses unknown pieces and repeated combinations. Use `--replace` only when the user wants to clear all earlier outfits.
+
+Pass on anything in `warnings`, such as a piece in the wash.
 
 ## 5. Finish
 
 Give each outfit's name, its pieces and one line on why it works, with the weather it was chosen for. Say that they are in the Outfits tab, and offer to open the gallery (the open-wardrobe skill). Mention once that they can say "I wore the first one" to log it.
 
-## Optional: a photo of the user wearing an outfit
+## 6. Learn
 
-You cannot generate images. If the user asks, read [the photo guide](references/photos.md) first.
+When the user reacts to an outfit, save the lasting part with `wardrobe style --add "..."`, in their words: "no brown shoes with black jeans", "prefers looser fits". If the reason isn't clear, ask what was off. Don't save a reaction to one day's weather or event. When they change their mind, run `wardrobe style --remove <id>`. Then offer a better version of the outfit they disliked.

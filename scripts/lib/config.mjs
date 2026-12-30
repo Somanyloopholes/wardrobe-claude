@@ -40,6 +40,7 @@ export function loadConfig() {
     outfitsFile: path.join(dataDir, "outfits.json"),
     wearsFile: path.join(dataDir, "wear-log.json"),
     tripsFile: path.join(dataDir, "trips.json"),
+    styleFile: path.join(dataDir, "style.json"),
     placeFile: path.join(dataDir, "place.json"),
     importedDir: path.join(dataDir, "imported"),
     outfitImageDir: path.join(dataDir, "outfit-images"),

@@ -1,4 +1,4 @@
-# Wardrobe for Claude
+# Loops Closet
 
 > **A Claude fork of [tandpfun/wardrobe](https://github.com/tandpfun/wardrobe).** The original uses Codex and OpenAI. This version uses Claude, makes cutouts on your computer, and needs no API key.
 
@@ -13,7 +13,7 @@ Give Claude photos of your clothes. It finds each piece, cuts it out, and builds
 You need [Claude Code](https://code.claude.com/docs) and Node 22 or newer. In Claude Code, run:
 
 ```text
-/plugin install wardrobe --marketplace Somanyloopholes/wardrobe-claude
+/plugin install loops-closet --marketplace Somanyloopholes/wardrobe-claude
 ```
 
 Then try:
@@ -27,6 +27,7 @@ Should I buy this? ~/Downloads/jacket.png
 Add these without photos: black belt, navy cap, grey hoodie, olive chinos
 My grey tee looks wrinkled. Use a placeholder
 What haven't I worn in two months?
+I don't like brown shoes with black jeans. Remember that
 Open my wardrobe
 ```
 
@@ -38,7 +39,7 @@ The first import installs the app's dependencies (about 500 MB) and downloads th
 | --- | --- |
 | `import-clothes` | Each garment found, cut out, named, tagged and checked by Claude |
 | `use-placeholder` | A drawn stand-in in the right type and color, for clothes you'd rather not photograph or whose photos look bad |
-| `generate-outfits` | Outfits for the weather and occasion, without recent repeats or anything in the wash, each with a board of your real pieces |
+| `generate-outfits` | Outfits for the weather and occasion, without recent repeats or anything in the wash, each with a board of your real pieces. It remembers what you like |
 | `track-wear` | A wear log, laundry status, unworn pieces and cost per wear |
 | `pack-trip` | A packing list and daily looks from the trip's forecast, with a checklist |
 | `check-purchase` | A buy, skip or only-if verdict, with the new piece shown in outfits you could really wear |
@@ -63,10 +64,6 @@ Photograph three tops or jackets, two bottoms and two pairs of shoes. Skip socks
 List your clothes in plain words and Claude adds each one with a drawing in the right type and color. Any color works, and each part can have its own: sleeves, collar, pockets, soles, laces and more. Change a color in the gallery and the drawing updates. The same works for a piece whose photo is wrinkled or badly cut out. Your own photo is always kept, and you can switch between the two in the gallery. When you photograph a piece later, it replaces the drawing and keeps its history.
 
 ![Placeholders](docs/screenshots/placeholders.jpg)
-
-## Photos of you wearing your clothes
-
-This app doesn't generate images. If you want one, ask Claude for a photo prompt for an outfit. You can use it in an image tool such as the Gemini app, which has a free plan with daily limits, and Claude can attach the result.
 
 ## Privacy and cost
 

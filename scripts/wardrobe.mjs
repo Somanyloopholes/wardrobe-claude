@@ -22,7 +22,8 @@ const HELP = `wardrobe <command>
   use-photo <id> own|placeholder              Switch a piece between its two pictures
   list [--sheets DIR] [--available]      Every piece, with wears, wash status and file paths
   edit <id> --json '{"name":"..."}'      Fix a piece's details or price
-  outfits --file FILE [--replace]        Check outfits, build boards, save them
+  outfits --file FILE [--draft DIR] [--replace]
+                                         Check outfits and save them; --draft only builds boards
 
   wear <id...> | --outfit ID [--date D] [--note TEXT] [--wash]
                                          Log what was worn; --wash also puts it in the wash
@@ -38,15 +39,15 @@ const HELP = `wardrobe <command>
   buy --work DIR --slug SLUG [--file FILE]
                                          Compare a possible purchase with the wardrobe
 
-  prompt --garment ID | --outfit ID      Prompt and files for a photo made in another tool
+  style [--add TEXT | --remove ID]       What the user likes and dislikes
   attach --garment ID | --outfit ID --photo FILE
-                                         Attach a photo made in another tool`;
+                                         Show a photo of yours for a piece or outfit`;
 
 const config = loadConfig();
 const log = (message) => process.stderr.write(`${message}\n`);
 const print = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 const FLAGS = new Set(["inbox", "dry-run", "replace", "help", "available", "wash", "all", "save", "list", "styles", "as-placeholder"]);
-const VALUES = new Set(["work", "only", "sheets", "json", "file", "garment", "outfit", "note", "photo", "date", "entry", "days", "place", "start", "end", "remove", "slug"]);
+const VALUES = new Set(["work", "only", "sheets", "json", "file", "garment", "outfit", "note", "photo", "date", "entry", "days", "place", "start", "end", "remove", "slug", "add", "draft"]);
 
 function parse(argv) {
   const options = { _: [] };
@@ -385,11 +386,23 @@ async function outfits(options) {
     seen.set(key, outfit.id);
     return { outfit, garments };
   });
+  const boardOf = (garments) => outfitBoard(garments.map((garment) => ({ part: garment.part, file: store.localPath(config, garment.image) })));
+  if (options.draft) {
+    const directory = path.resolve(options.draft);
+    await mkdir(directory, { recursive: true });
+    const boards = [];
+    for (const { outfit, garments } of checked) {
+      const file = path.join(directory, `${outfit.id}.png`);
+      await writeFile(file, await boardOf(garments));
+      boards.push({ id: outfit.id, file, warnings: history.outfitWarnings(garments, log) });
+    }
+    return print({ saved: 0, drafts: boards });
+  }
   await mkdir(config.outfitImageDir, { recursive: true });
   const records = [];
   for (const { outfit, garments } of checked) {
     const board = `${outfit.id}-board.png`;
-    await writeFile(path.join(config.outfitImageDir, board), await outfitBoard(garments.map((garment) => ({ part: garment.part, file: store.localPath(config, garment.image) }))));
+    await writeFile(path.join(config.outfitImageDir, board), await boardOf(garments));
     const before = saved.find((entry) => entry.id === outfit.id);
     const same = before && store.outfitKey(before.garmentIds) === store.outfitKey(outfit.garmentIds);
     records.push({
@@ -529,20 +542,20 @@ async function buy(options) {
 }
 
 /** A prompt and the images to go with it, for a photo the user makes in another tool. */
-async function prompt(options) {
-  const { modeledPrompt, outfitPrompt } = await import("./lib/prompts.mjs");
-  if (Boolean(options.garment) === Boolean(options.outfit)) throw new Error("Give either --garment or --outfit");
-  const library = await store.loadLibrary(config);
-  const first = "Image 1: a clear, full-length photo of the user, which they add themselves";
-  if (options.garment) {
-    const garment = library.find((item) => item.id === options.garment);
-    if (!garment) throw new Error(`${options.garment} is not in the wardrobe`);
-    return print({ prompt: modeledPrompt(garment, options.note), images: [first, `Image 2: ${store.localPath(config, garment.image)}`] });
+async function style(options) {
+  const notes = await store.readJson(config.styleFile, []);
+  if (options.add !== undefined) {
+    const note = options.add.trim().slice(0, 300);
+    if (!note) throw new Error("The note is empty");
+    if (!notes.some((entry) => entry.note.toLowerCase() === note.toLowerCase())) notes.push({ id: notes.reduce((highest, entry) => Math.max(highest, entry.id), 0) + 1, note, added: store.today() });
   }
-  const outfit = (await store.loadOutfits(config)).outfits.find((entry) => entry.id === options.outfit);
-  if (!outfit) throw new Error(`${options.outfit} is not a saved outfit`);
-  const garments = store.validateOutfit(outfit, library);
-  return print({ prompt: outfitPrompt(outfit, garments, options.note), images: [first, ...garments.map((garment, index) => `Image ${index + 2}: ${store.localPath(config, garment.image)}`)] });
+  if (options.remove) {
+    const at = notes.findIndex((entry) => String(entry.id) === options.remove);
+    if (at === -1) throw new Error("No style note has that id");
+    notes.splice(at, 1);
+  }
+  if (options.add || options.remove) await store.atomicJson(config.styleFile, notes);
+  print({ notes });
 }
 
 async function attach(options) {
@@ -570,7 +583,7 @@ async function attach(options) {
 }
 
 const commands = {
-  status, prep, placeholder, cut, replace, "use-photo": switchPhoto, import: importItems, list, edit, outfits, wear, wash, clean, stats, weather, trip, buy, prompt, attach,
+  status, prep, placeholder, cut, replace, "use-photo": switchPhoto, import: importItems, list, edit, outfits, wear, wash, clean, stats, weather, trip, buy, style, attach,
   unwear: async (options) => {
     if (!await history.removeWear(config, need(options, "entry"))) throw new Error("No wear entry has that id");
     print({ removed: options.entry });

@@ -1,12 +1,12 @@
 # Privacy policy
 
-Last updated December 29, 2026. This covers Wardrobe for Claude, maintained by Siddharth Geddam.
+Last updated December 29, 2026. This covers Loops Closet, maintained by Siddharth Geddam.
 
 The app runs on your computer. The maintainer runs no server for it and receives none of your data. It has no analytics, ads or accounts.
 
 ## What is stored
 
-Your photos, cutouts, clothing details, outfits, wear log, trips and home city are stored in `~/Wardrobe`, or the folder you choose. They stay until you delete them. Deleting that folder removes all of it. Your original photos are never changed.
+Your photos, cutouts, clothing details, outfits, style notes, wear log, trips and home city are stored in `~/Wardrobe`, or the folder you choose. They stay until you delete them. Deleting that folder removes all of it. Your original photos are never changed.
 
 ## What leaves your computer
 
@@ -18,7 +18,7 @@ Your photos, cutouts, clothing details, outfits, wear log, trips and home city a
 | GitHub | An ordinary download request | Once, to fetch the cutout models |
 | npm | An ordinary download request | When the app's dependencies are installed |
 
-These services see your IP address, as any website does, and follow their own privacy policies. If you choose to use an image tool such as Gemini, you upload the photos there yourself.
+These services see your IP address, as any website does, and follow their own privacy policies.
 
 ## Contact
 

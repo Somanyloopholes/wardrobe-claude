@@ -5,10 +5,13 @@
   },
   "plugins": [
     {
-      "name": "wardrobe",
+      "name": "loops-closet",
       "source": "./",
       "description": "Turn photos of your clothes into a visual wardrobe, then get outfits, packing lists and purchase checks from what you own. A Claude fork of tandpfun/wardrobe."
     }
   ],
-  "description": "Wardrobe: catalog your clothes from photos and get outfits from what you own."
+  "description": "Loops Closet: catalog your clothes from photos and get outfits from what you own.",
+  "renames": {
+    "wardrobe": "loops-closet"
+  }
 }

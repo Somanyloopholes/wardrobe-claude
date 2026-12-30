@@ -1,6 +1,6 @@
 {
-  "name": "wardrobe",
-  "version": "1.4.1",
+  "name": "loops-closet",
+  "version": "1.5.0",
   "private": true,
   "description": "Turn photos of your clothes into a visual wardrobe with Claude. Runs on your computer. A Claude fork of tandpfun/wardrobe.",
   "license": "MIT",
